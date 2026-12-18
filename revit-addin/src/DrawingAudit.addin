@@ -6,6 +6,6 @@
     <FullClassName>DrawingAudit.App</FullClassName>
     <AddInId>B6E4C912-3D7A-4F8B-9A21-7C5E8D04A1F3</AddInId>
     <VendorId>DrawingAudit</VendorId>
-    <VendorDescription>Standalone 4-Layer Pre-Issue QA/QC Audit Plugin for Revit 2024-2026</VendorDescription>
+    <VendorDescription>Standalone 4-Layer Pre-Issue QA/QC Audit Plugin for Revit 2024-2027</VendorDescription>
   </AddIn>
 </RevitAddIns>

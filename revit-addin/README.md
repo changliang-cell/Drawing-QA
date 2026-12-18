@@ -1,4 +1,4 @@
-# DrawingAudit — Revit 2024 / 2025 / 2026 獨立可視化按鈕外掛
+# DrawingAudit — Revit 2024 / 2025 / 2026 / 2027 獨立可視化按鈕外掛
 
 本資料夾提供**免 AI、免 MCP、免 Node.js** 的原生 C# + WPF Revit 外掛（`DrawingAudit`），讓任何同事的電腦都能直接在 Revit 功能區按下按鈕執行五層出圖前 QA/QC 與**台灣《建築技術規則建築設計施工編》檢討**。
 
@@ -9,7 +9,7 @@
 1. 複製整個 `drawing-audit-rules` 資料夾（或解壓 `drawing-audit-rules.zip`）至目標電腦。
 2. 先關閉正在執行中的 Revit。
 3. 進入 `revit-addin\dist\`，雙擊執行 **`install-revit-addin.cmd`**（純 Windows 批次檔，不受 PowerShell 執行原則限制）。
-   * 腳本會自動偵測電腦上安裝的 **Revit 2024 / 2025 / 2026**，並將對應版本 DLL、`DrawingAudit.addin` 與 `rules\*.json` 部署到 `%APPDATA%\Autodesk\Revit\Addins\<版本>\`。
+   * 腳本會自動偵測電腦上安裝的 **Revit 2024 / 2025 / 2026 / 2027**，並將對應版本 DLL、`DrawingAudit.addin` 與 `rules\*.json` 部署到 `%APPDATA%\Autodesk\Revit\Addins\<版本>\`。
 4. 重新開啟 Revit（若首次載入詢問未簽章外掛提示，請選擇「總是載入 / Always Load」）。
 5. 切換到 Revit 上方功能區頁籤 **「圖面核對 QA」** → **「出圖前檢核」** 面板，即可看到四個按鈕：
    * **`出圖前 QA 檢核儀表板`**：開啟五層唯讀可視化檢核視窗。
@@ -34,12 +34,13 @@
 
 ## 3. 原始碼自行編譯（開發人員用）
 
-本外掛使用標準 `Microsoft.NET.Sdk` 與 `Nice3point.Revit.Api.*` NuGet 套件，於具備 .NET 8 SDK 之環境即可編譯三個版本：
+本外掛使用標準 `Microsoft.NET.Sdk` 與 `Nice3point.Revit.Api.*` NuGet 套件，於具備 .NET 10 SDK 之環境即可編譯全部四個版本（僅編譯 Revit 2024–2026 時具備 .NET 8 SDK 即可）：
 
 ```powershell
 dotnet build ./src/DrawingAudit.csproj -c Release.R24
 dotnet build ./src/DrawingAudit.csproj -c Release.R25
 dotnet build ./src/DrawingAudit.csproj -c Release.R26
+dotnet build ./src/DrawingAudit.csproj -c Release.R27
 ```
 
 離線單元與匯出器驗證測試：

@@ -32,7 +32,7 @@ goto parse_args
 :args_done
 
 echo ============================================================
-echo   DrawingAudit - Revit 2024 / 2025 / 2026 Add-in Installer
+echo   DrawingAudit - Revit 2024 / 2025 / 2026 / 2027 Add-in Installer
 echo ============================================================
 echo.
 
@@ -49,10 +49,11 @@ if "%FORCE%"=="0" if "%TARGET_APPDATA%"=="%APPDATA%" (
 
 set "INSTALLED_COUNT=0"
 
-for %%V in (2024 2025 2026) do (
+for %%V in (2024 2025 2026 2027) do (
   set "DO_INSTALL=0"
   if exist "C:\Program Files\Autodesk\Revit %%V\Revit.exe" set "DO_INSTALL=1"
   if exist "%TARGET_APPDATA%\Autodesk\Revit\Addins\%%V" set "DO_INSTALL=1"
+  if exist "C:\Program Files\Autodesk\Revit\Addins\%%V" set "DO_INSTALL=1"
 
   if "!DO_INSTALL!"=="1" (
     set "ADDIN_BASE=%TARGET_APPDATA%\Autodesk\Revit\Addins\%%V"
@@ -89,7 +90,7 @@ for %%V in (2024 2025 2026) do (
 
 echo.
 if "%INSTALLED_COUNT%"=="0" (
-  echo [WARN] 本機未偵測到 Revit 2024 / 2025 / 2026 安裝目錄或 Addins 資料夾。
+  echo [WARN] 本機未偵測到 Revit 2024 / 2025 / 2026 / 2027 安裝目錄或 Addins 資料夾。
   echo 若您的 Revit 安裝於非預設路徑，請手動將對應版本資料夾內檔案與 DrawingAudit.addin 複製至：
   echo   %%APPDATA%%\Autodesk\Revit\Addins\^<版本^>\
 ) else (

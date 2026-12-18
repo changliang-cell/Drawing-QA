@@ -28,7 +28,7 @@ echo ============================================================
 echo.
 
 set "REMOVED=0"
-for %%V in (2024 2025 2026) do (
+for %%V in (2024 2025 2026 2027) do (
   set "ADDIN_BASE=%TARGET_APPDATA%\Autodesk\Revit\Addins\%%V"
   if exist "!ADDIN_BASE!\DrawingAudit.addin" (
     del /F /Q "!ADDIN_BASE!\DrawingAudit.addin"

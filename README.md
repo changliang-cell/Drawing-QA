@@ -20,7 +20,7 @@ drawing-audit-rules/
 │   ├── install.mjs                          # 跨平台 Node.js 一鍵安裝器（最推薦，不受 PS 原則限制）
 │   ├── install-windows.ps1                  # Windows PowerShell 安裝腳本（支援 -DryRun）
 │   └── install-macos-linux.sh               # macOS / Linux Bash 安裝腳本（支援 --dry-run）
-├── revit-addin/                             # 【新增】Revit 2024/2025/2026 獨立可視化按鈕外掛（免 AI／免 MCP）
+├── revit-addin/                             # 【新增】Revit 2024/2025/2026/2027 獨立可視化按鈕外掛（免 AI／免 MCP）
 │   ├── README.md                            # Revit 外掛安裝與可視化功能說明
 │   ├── dist/                                # 預編譯完成之可直接部署包（含 install-revit-addin.cmd）
 │   ├── src/                                 # C# + WPF 原始碼
@@ -65,7 +65,7 @@ drawing-audit-rules/
 
 ### 方式 0：免 AI／免 MCP — 直接安裝 Revit 可視化按鈕外掛（最直覺，適用一般繪圖人員）
 1. 先關閉目標電腦的 Revit。
-2. 雙擊執行 **`revit-addin\dist\install-revit-addin.cmd`**（支援自動偵測 Revit 2024 / 2025 / 2026）。
+2. 雙擊執行 **`revit-addin\dist\install-revit-addin.cmd`**（支援自動偵測 Revit 2024 / 2025 / 2026 / 2027）。
 3. 重開 Revit 後切換至功能區頁籤 **「圖面核對 QA」** → **「出圖前 QA 檢核儀表板」** 即可一鍵檢核、雙擊定位元素並匯出 HTML / Excel（詳見 [revit-addin/README.md](./revit-addin/README.md)）。
 
 ### 方式 1：跨平台 Node.js 一鍵安裝（AI Agent 環境最推薦，適用 Windows / macOS / Linux）
