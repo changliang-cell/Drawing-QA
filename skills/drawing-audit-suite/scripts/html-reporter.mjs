@@ -16,7 +16,7 @@ function safeJsonEmbed(obj) {
  * @param {Array<{sheetNumber: string, viewName?: string, caption?: string, dataUri?: string, fileName?: string}>} screenshots
  */
 export function renderHtmlReport(auditResult, screenshots = []) {
-  const { meta, summary, layerStats, seriesStats, issues, sheetMatrix, modelWarnings, regulatory } = auditResult;
+  const { meta, summary, layerStats, seriesStats, issues, sheetMatrix, modelWarnings, regulatory, buildingCodeChecks = [] } = auditResult;
   const embeddedData = safeJsonEmbed({
     meta,
     summary,
@@ -26,6 +26,7 @@ export function renderHtmlReport(auditResult, screenshots = []) {
     sheetMatrix,
     modelWarnings,
     regulatory,
+    buildingCodeChecks,
     screenshots,
   });
 
@@ -106,6 +107,7 @@ export function renderHtmlReport(auditResult, screenshots = []) {
     .pill-warning { background: var(--warning-bg); color: var(--warning-fg); }
     .pill-info { background: var(--info-bg); color: var(--info-fg); }
     .pill-pass { background: var(--pass-bg); color: var(--pass-fg); }
+    .pill-manual { background: #f3e8ff; color: #6b21a8; }
 
     .kpi-grid {
       display: grid;
@@ -273,6 +275,7 @@ export function renderHtmlReport(auditResult, screenshots = []) {
       <div class="meta-line">
         <span>專案：<strong>${escapeHtml(meta.documentTitle)}</strong></span>
         <span>規則檔：<strong>${escapeHtml(meta.profileName)}</strong></span>
+        <span>用途類組：<strong>${escapeHtml(meta.occupancyProfile || '依規則檔預設')}</strong></span>
         <span>目標圖紙：<strong>${summary.targetSheetCount} 張</strong></span>
         <span>產出時間：${escapeHtml(meta.generatedAt)}</span>
         <span>連結模型：${escapeHtml(meta.linkedModelSummary || '無')}</span>
@@ -314,15 +317,15 @@ export function renderHtmlReport(auditResult, screenshots = []) {
       <div class="kpi-sub">共 ${summary.modelWarningGroups} 類警告</div>
     </div>
     <div class="kpi-card">
-      <div class="kpi-title">法規預檢項目</div>
-      <div class="kpi-val">${summary.regulatoryChecksRan}</div>
-      <div class="kpi-sub">異常 ${summary.regulatoryFailures} 項</div>
+      <div class="kpi-title">建築技術規則檢討 (L5)</div>
+      <div class="kpi-val" style="color:#4338ca">${summary.buildingCodePassed ?? 0} / ${buildingCodeChecks.length}</div>
+      <div class="kpi-sub">異常 ${(summary.buildingCodeBlockers ?? 0) + (summary.buildingCodeWarnings ?? 0)} 項・人工 ${summary.buildingCodeManual ?? 0} 項</div>
     </div>
   </div>
 
   <div class="charts-grid">
     <div class="panel">
-      <h2>四層檢核問題分布</h2>
+      <h2>五層檢核問題分布</h2>
       <div id="layerChart"></div>
     </div>
     <div class="panel">
@@ -333,6 +336,7 @@ export function renderHtmlReport(auditResult, screenshots = []) {
 
   <div class="tabs">
     <button class="tab-btn active" data-tab="issues">待修正清單 (<span id="issueCountBadge">0</span>)</button>
+    <button class="tab-btn" data-tab="code">技術規則檢討 (${buildingCodeChecks.length})</button>
     <button class="tab-btn" data-tab="sheets">圖紙逐張矩陣 (${sheetMatrix.length})</button>
     <button class="tab-btn" data-tab="health">法規與模型健康</button>
     <button class="tab-btn" data-tab="visual">視覺檢核快照 (${screenshots.length})</button>
@@ -362,6 +366,36 @@ export function renderHtmlReport(auditResult, screenshots = []) {
           </tr>
         </thead>
         <tbody id="issuesTbody"></tbody>
+      </table>
+    </div>
+  </div>
+
+  <div id="tab-code" class="tab-pane">
+    <div class="toolbar">
+      <input type="text" id="codeSearch" placeholder="搜尋條文 (§32/§33/§41/§101/§167)、類別或摘要...">
+      <select id="codeStatusFilter">
+        <option value="">全部狀態</option>
+        <option value="BLOCKER">僅看 BLOCKER</option>
+        <option value="WARNING">僅看 WARNING</option>
+        <option value="PASS">僅看 PASS</option>
+        <option value="MANUAL">僅看 MANUAL (人工確認)</option>
+      </select>
+    </div>
+    <div class="table-wrap">
+      <table>
+        <thead>
+          <tr>
+            <th>狀態</th>
+            <th>法規條文</th>
+            <th>類別</th>
+            <th>檢討項目</th>
+            <th>檢核 / 異常</th>
+            <th>法定門檻</th>
+            <th>實測摘要與明細</th>
+            <th>範例 ElementId</th>
+          </tr>
+        </thead>
+        <tbody id="codeTbody"></tbody>
       </table>
     </div>
   </div>
@@ -433,7 +467,7 @@ export function renderHtmlReport(auditResult, screenshots = []) {
   }
   function sevPill(sev) {
     const u = String(sev || '').toUpperCase();
-    const cls = u === 'BLOCKER' ? 'pill-blocker' : (u === 'WARNING' ? 'pill-warning' : (u === 'PASS' ? 'pill-pass' : 'pill-info'));
+    const cls = u === 'BLOCKER' ? 'pill-blocker' : (u === 'WARNING' ? 'pill-warning' : (u === 'PASS' ? 'pill-pass' : (u === 'MANUAL' ? 'pill-manual' : 'pill-info')));
     return '<span class="pill ' + cls + '">' + esc(u) + '</span>';
   }
   function showToast(msg) {
@@ -615,6 +649,37 @@ export function renderHtmlReport(auditResult, screenshots = []) {
       '</div>'
     ).join('');
   }
+
+  function renderCodeChecks() {
+    const q = document.getElementById('codeSearch').value.trim().toLowerCase();
+    const st = document.getElementById('codeStatusFilter').value;
+    const rows = (DATA.buildingCodeChecks || []).filter(c => {
+      if (st && c.status !== st) return false;
+      if (q) {
+        const hay = [c.article, c.category, c.title, c.threshold, c.summary, c.detail].join(' ').toLowerCase();
+        if (!hay.includes(q)) return false;
+      }
+      return true;
+    });
+    document.getElementById('codeTbody').innerHTML = rows.map(c => {
+      const sampleBtns = (c.sampleElementIds || []).slice(0, 5).map(id =>
+        '<span class="mono">' + esc(id) + '</span><button class="copy-btn" onclick="copyText(\\'' + esc(id) + '\\')">複製</button>'
+      ).join(' ');
+      return '<tr>' +
+        '<td>' + sevPill(c.status) + '</td>' +
+        '<td class="mono"><strong>' + esc(c.article) + '</strong></td>' +
+        '<td>' + esc(c.category) + '</td>' +
+        '<td><strong>' + esc(c.title) + '</strong></td>' +
+        '<td class="mono">' + esc(c.checkedCount) + ' / <span style="color:' + (c.failCount > 0 ? '#dc2626' : '#166534') + '"><strong>' + esc(c.failCount) + '</strong></span></td>' +
+        '<td style="font-size:12px">' + esc(c.threshold) + '</td>' +
+        '<td><strong>' + esc(c.summary) + '</strong><div class="muted" style="font-size:12px;margin-top:3px">' + esc(c.detail) + '</div></td>' +
+        '<td>' + (sampleBtns || '-') + '</td>' +
+      '</tr>';
+    }).join('');
+  }
+  document.getElementById('codeSearch').addEventListener('input', renderCodeChecks);
+  document.getElementById('codeStatusFilter').addEventListener('change', renderCodeChecks);
+  renderCodeChecks();
 })();
 </script>
 </body>

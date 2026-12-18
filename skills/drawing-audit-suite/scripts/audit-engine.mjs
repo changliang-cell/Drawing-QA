@@ -234,16 +234,62 @@ function buildAudit(inputDir, rules, opts = {}) {
     moduleStatus.push({ module: 'ModelWarnings', status: 'SKIPPED' });
   }
 
-  // Regulatory Checks (L1B)
+  // Regulatory & Building Technical Regulations Checks (L5)
   const regulatory = [];
+  const buildingCodeChecks = [];
+  const bcCfg = rules.buildingCodeConfig || {};
+  const occupancyDisplayMap = {
+    residential: '住宅・集合住宅 (H-2)',
+    office_commercial: '辦公・旅館 (G-2/B-4)',
+    assembly_mall: '商場・集會 (B-2/A-1)',
+    school: '學校教室 (D-3)',
+    hospital: '醫院病房 (F-1)',
+    factory_warehouse: '工廠・倉儲 (C-1)',
+  };
+  const occupancyProfileLabel = occupancyDisplayMap[bcCfg.occupancyProfile] || bcCfg.occupancyProfile || '依規則檔預設';
   let regFailures = 0;
+
+  function recordCodeCheck({
+    article,
+    category,
+    title,
+    status,
+    checkedCount = 0,
+    failCount = 0,
+    threshold = '',
+    summary = '',
+    detail = '',
+    sampleElementIds = [],
+  }) {
+    const cleanIds = (sampleElementIds || []).map((x) => String(x || '').trim()).filter(Boolean).slice(0, 12);
+    buildingCodeChecks.push({
+      article,
+      category,
+      title,
+      status,
+      checkedCount,
+      failCount,
+      threshold,
+      summary,
+      detail,
+      sampleElementIds: cleanIds,
+    });
+    regulatory.push({
+      title: `${article} ${title}`,
+      status,
+      summary,
+      detail: detail ? `${detail}（基準：${threshold}）` : `基準：${threshold}`,
+    });
+  }
 
   const stairAuditFiles = loadMatchingFiles(inputDir, 'reg_stair_audit_');
   const stairHeadroomData = readJsonSafe(path.join(inputDir, 'reg_stair_headroom.json'));
   if (stairAuditFiles.length > 0 || stairHeadroomData) {
     moduleStatus.push({ module: 'Regulatory_Stairs', status: 'RAN' });
     let stairProblems = 0;
+    let headroomFails = 0;
     let stairsAudited = 0;
+    const stairSampleIds = [];
     const maxRiserMm = (rules.regulatoryThresholds?.stairMaxRiserGeneralCm || 18) * 10;
     const minTreadMm = (rules.regulatoryThresholds?.stairMinTreadCm || 26) * 10;
     for (const { data } of stairAuditFiles) {
@@ -254,26 +300,28 @@ function buildAudit(inputDir, rules, opts = {}) {
         const stairName = st.Name || st.StairName || `Stair ${stairId}`;
         if (typeof st.RiserHeightMm === 'number' && st.RiserHeightMm > maxRiserMm) {
           stairProblems++;
+          if (stairId) stairSampleIds.push(stairId);
           addIssue({
             severity: 'WARNING',
-            layer: 'L1_模型健康與法規',
-            ruleId: 'L1-REG-STAIR-RISER',
+            layer: 'L5_建築技術規則檢討',
+            ruleId: 'CODE-33-STAIR-RISER',
             series: stairSeries,
             elementId: stairId,
-            summary: `樓梯級高超出 ${maxRiserMm / 10} cm（實測 ${st.RiserHeightMm.toFixed(1)} mm）：${stairName}`,
+            summary: `[§33] 樓梯級高超出 ${maxRiserMm / 10} cm（實測 ${st.RiserHeightMm.toFixed(1)} mm）：${stairName}`,
             detail: `StairId=${stairId}，級深=${st.TreadDepthMm ?? '-'} mm，名目最小寬=${st.NominalMinRunWidthMm ?? '-'} mm`,
             recommendedAction: '確認是否屬建築技術規則第33條特例或調整樓梯級數。',
           });
         }
         if (typeof st.TreadDepthMm === 'number' && st.TreadDepthMm > 0 && st.TreadDepthMm < minTreadMm) {
           stairProblems++;
+          if (stairId) stairSampleIds.push(stairId);
           addIssue({
             severity: 'WARNING',
-            layer: 'L1_模型健康與法規',
-            ruleId: 'L1-REG-STAIR-TREAD',
+            layer: 'L5_建築技術規則檢討',
+            ruleId: 'CODE-33-STAIR-TREAD',
             series: stairSeries,
             elementId: stairId,
-            summary: `樓梯級深小於 ${minTreadMm / 10} cm（實測 ${st.TreadDepthMm} mm）：${stairName}`,
+            summary: `[§33] 樓梯級深小於 ${minTreadMm / 10} cm（實測 ${st.TreadDepthMm} mm）：${stairName}`,
             detail: `StairId=${stairId}`,
             recommendedAction: '核對樓梯級深是否符合第33條適用欄別。',
           });
@@ -281,16 +329,17 @@ function buildAudit(inputDir, rules, opts = {}) {
         const issuesList = st.Issues || st.issues || st.Findings || [];
         for (const si of issuesList) {
           stairProblems++;
+          if (stairId) stairSampleIds.push(stairId);
           const txt = typeof si === 'string' ? si : (si.Message || si.message || si.Check || JSON.stringify(si));
           addIssue({
             severity: 'WARNING',
-            layer: 'L1_模型健康與法規',
-            ruleId: 'L1-REG-STAIR',
+            layer: 'L5_建築技術規則檢討',
+            ruleId: 'CODE-33-STAIR',
             series: stairSeries,
             elementId: stairId,
-            summary: `樓梯模型檢討異常 (${stairName})`,
+            summary: `[§33/§36] 樓梯模型檢討異常 (${stairName})`,
             detail: txt,
-            recommendedAction: '檢視樓梯參數與梯段寬度/級高/級深/扶手延伸。',
+            recommendedAction: '檢視樓梯參數與梯段實測寬度／級高級深／扶手延伸。',
           });
         }
       }
@@ -301,25 +350,85 @@ function buildAudit(inputDir, rules, opts = {}) {
       const failNum = hr.Failures ?? hr.failures ?? violations.length;
       if (failNum > 0 || hr.Passed === false || hr.passed === false) {
         stairProblems++;
+        headroomFails++;
+        const stId = hr.StairId || hr.stairId || '';
+        if (stId) stairSampleIds.push(stId);
         const minCm = hr.MinHeadroomCm ?? hr.minHeadroomCm;
         addIssue({
           severity: 'BLOCKER',
-          layer: 'L1_模型健康與法規',
-          ruleId: 'L1-REG-STAIR-HEADROOM',
+          layer: 'L5_建築技術規則檢討',
+          ruleId: 'CODE-35-STAIR-HEADROOM',
           series: stairSeries,
-          elementId: hr.StairId || hr.stairId || '',
-          summary: `樓梯淨高不足法規 ${rules.regulatoryThresholds?.stairMinHeadroomCm || 190} cm（Stair ${hr.StairId || ''} 發現 ${failNum} 處）`,
+          elementId: stId,
+          summary: `[§35] 樓梯淨高不足法規 ${rules.regulatoryThresholds?.stairMinHeadroomCm || 190} cm（Stair ${stId} 發現 ${failNum} 處）`,
           detail: hr.Message || (minCm !== undefined ? `實測最小 ${minCm} cm` : `共 ${failNum} 處淨高檢討不符。`),
           recommendedAction: '調整樓梯上層梁底高程或梯段位置並重新檢查淨高。',
         });
       }
     }
     if (stairProblems > 0) regFailures++;
-    regulatory.push({
-      title: '樓梯模型與淨高檢討',
-      status: stairProblems > 0 ? 'WARNING' : 'PASS',
-      summary: stairProblems > 0 ? `已查核 ${stairsAudited} 座樓梯，檢出 ${stairProblems} 項級高/級深/淨高異常` : `已查核 ${stairsAudited} 座樓梯，全數合格`,
-      detail: `法規基準：淨高 ≥ ${rules.regulatoryThresholds?.stairMinHeadroomCm || 190} cm，級高 ≤ ${maxRiserMm / 10} cm`,
+    const stairThreshold = `淨高 ≥ ${rules.regulatoryThresholds?.stairMinHeadroomCm || 190} cm、級高 ≤ ${maxRiserMm / 10} cm、級深 ≥ ${minTreadMm / 10} cm`;
+    const stairSummary = stairProblems > 0
+      ? `已查核 ${stairsAudited} 座樓梯，檢出 ${stairProblems} 項級高/級深/淨高異常`
+      : `已查核 ${stairsAudited} 座樓梯，全數合格`;
+    recordCodeCheck({
+      article: '建技規 §33~§35',
+      category: '垂直交通',
+      title: '樓梯尺度與垂直淨高檢討',
+      status: headroomFails > 0 ? 'BLOCKER' : (stairProblems > 0 ? 'WARNING' : 'PASS'),
+      checkedCount: stairsAudited || headroomArr.length,
+      failCount: stairProblems,
+      threshold: stairThreshold,
+      summary: stairSummary,
+      detail: '依 audit_stair_model 與 check_stair_headroom 結果評估。',
+      sampleElementIds: stairSampleIds,
+    });
+  }
+
+  const roomHeightData = readJsonSafe(path.join(inputDir, 'reg_room_heights.json'));
+  if (roomHeightData) {
+    moduleStatus.push({ module: 'Regulatory_RoomHeights', status: 'RAN' });
+    const rooms = normalizeArray(roomHeightData, ['Rooms', 'rooms', 'Items', 'Results']);
+    const minGeneralCm = bcCfg.roomMinClearHeightCm || 210;
+    const minClassCm = bcCfg.classroomMinClearHeightCm || 300;
+    const classKws = bcCfg.classroomKeywords || ['教室', '幼兒園', 'Classroom'];
+    const nonHabKws = bcCfg.nonHabitableRoomKeywords || [];
+    const habRooms = rooms.filter((r) => {
+      const n = String(r.Name || r.RoomName || '');
+      return !nonHabKws.some((k) => n.includes(k));
+    });
+    const fails = [];
+    for (const r of habRooms) {
+      const n = String(r.Name || r.RoomName || '');
+      const hMm = Number(r.ClearHeightMm ?? r.HeightMm ?? r.UnboundedHeightMm ?? 0);
+      const hCm = Number(r.ClearHeightCm ?? r.HeightCm ?? (hMm > 0 ? hMm / 10 : 0));
+      const reqCm = classKws.some((k) => n.includes(k)) ? minClassCm : minGeneralCm;
+      if (hCm > 1 && hCm < reqCm - 0.5) {
+        fails.push({ id: r.ElementId || r.RoomId || '', name: n, hCm, reqCm });
+        addIssue({
+          severity: hCm < 190 ? 'BLOCKER' : 'WARNING',
+          layer: 'L5_建築技術規則檢討',
+          ruleId: 'CODE-32-ROOM-HEIGHT',
+          series: defaultPlanSeries,
+          elementId: r.ElementId || r.RoomId || '',
+          summary: `[§32] 居室淨高不足 ${reqCm} cm（實測 ${hCm.toFixed(1)} cm）：${r.Level || ''} ${n}`.trim(),
+          detail: `RoomId=${r.ElementId || r.RoomId || '-'}`,
+          recommendedAction: '確認天花板／梁底高程與 Room 上限設定。',
+        });
+      }
+    }
+    if (fails.length > 0) regFailures++;
+    recordCodeCheck({
+      article: '建技規 §32',
+      category: '居室空間',
+      title: '居室最小淨高檢討',
+      status: fails.some((f) => f.hCm < 190) ? 'BLOCKER' : (fails.length > 0 ? 'WARNING' : 'PASS'),
+      checkedCount: habRooms.length,
+      failCount: fails.length,
+      threshold: `一般居室 ≥ ${minGeneralCm} cm／教室 ≥ ${minClassCm} cm`,
+      summary: fails.length > 0 ? `檢討 ${habRooms.length} 間居室，${fails.length} 間淨高不足` : `檢討 ${habRooms.length} 間居室，全數合格`,
+      detail: '依 reg_room_heights.json 檢討居室淨高。',
+      sampleElementIds: fails.map((f) => f.id),
     });
   }
 
@@ -332,32 +441,39 @@ function buildAudit(inputDir, rules, opts = {}) {
     const failCount = beamData.failCount ?? beamData.FailedCount ?? beamData.failedCount ?? fails.length;
     const minClear = beamData.MinClearHeightMm ?? beamData.minClearHeightMm ?? (Array.isArray(beamData.perLevel) && beamData.perLevel.length ? Math.min(...beamData.perLevel.map((p) => p.minClearHeightMm ?? Infinity)) : '-');
     const checkedLevels = Array.isArray(beamData.perLevel) ? beamData.perLevel.map((p) => `${p.level}(${p.beams}支/${p.fail}不合格)`).join('、') : '';
+    const sampleArr = fails.slice(0, 8).map((b) => b.elementId || b.BeamId || b.ElementId).filter(Boolean);
     if (failCount > 0) {
       regFailures++;
-      const sampleIds = fails.slice(0, 5).map((b) => b.elementId || b.BeamId || b.ElementId).filter(Boolean).join(', ');
       addIssue({
         severity: 'WARNING',
-        layer: 'L1_模型健康與法規',
-        ruleId: 'L1-REG-BEAM-CLEAR',
+        layer: 'L5_建築技術規則檢討',
+        ruleId: 'CODE-62-BEAM-CLEAR',
         series: 'MODEL',
-        elementId: sampleIds,
-        summary: `梁下淨高不足 ${minReq} mm（共 ${failCount} 支，最小 ${minClear} mm）`,
-        detail: `${checkedLevels ? `分層統計：${checkedLevels}。` : ''}範例梁：${fails.slice(0, 3).map((b) => `${b.elementId}(${b.clearHeightMm}mm)`).join('、')}`,
+        elementId: sampleArr.slice(0, 5).join(', '),
+        summary: `[§62/§32] 梁下淨高不足 ${minReq} mm（共 ${failCount} 支，最小 ${minClear} mm）`,
+        detail: `${checkedLevels ? `分層統計：${checkedLevels}。` : ''}範例梁：${fails.slice(0, 3).map((b) => `${b.elementId || b.BeamId}(${b.clearHeightMm ?? b.ClearHeightMm}mm)`).join('、')}`,
         recommendedAction: '核對該處是否為結構下緣鄰接樓板/設備夾層或需調整梁深與高程。',
       });
     }
-    regulatory.push({
-      title: `梁下淨高檢討 (≥${minReq}mm)`,
+    const checkedTotal = beamData.checkedElements ?? rawItems.length;
+    recordCodeCheck({
+      article: '建技規 §62·§32',
+      category: '結構與空間淨高',
+      title: '梁下淨高檢討',
       status: failCount > 0 ? 'WARNING' : 'PASS',
-      summary: failCount > 0 ? `檢查 ${beamData.checkedElements ?? rawItems.length} 支梁，${failCount} 支淨高不足` : `檢查 ${beamData.checkedElements ?? rawItems.length} 支梁，全數合格`,
+      checkedCount: checkedTotal,
+      failCount,
+      threshold: `≥ ${minReq} mm`,
+      summary: failCount > 0 ? `檢查 ${checkedTotal} 支梁，${failCount} 支淨高不足` : `檢查 ${checkedTotal} 支梁，全數合格`,
       detail: `${checkedLevels ? `${checkedLevels}；` : ''}最小實測淨高：${minClear} mm`,
+      sampleElementIds: sampleArr,
     });
   }
 
   const corridorData = readJsonSafe(path.join(inputDir, 'reg_corridor_width.json'));
   if (corridorData) {
     moduleStatus.push({ module: 'Regulatory_CorridorWidth', status: 'RAN' });
-    const reqMin = rules.regulatoryThresholds?.corridorMinWidthMm || 1200;
+    const reqMin = rules.regulatoryThresholds?.corridorMinWidthMm || bcCfg.corridorSingleSidedMinWidthMm || 1200;
     let corridors = normalizeArray(corridorData, ['Corridors', 'Rooms', 'Results', 'Items']);
     if (corridors.length === 0 && corridorData.Room && corridorData.Summary) {
       corridors = [{
@@ -373,21 +489,27 @@ function buildAudit(inputDir, rules, opts = {}) {
       for (const fc of failCorridors.slice(0, 20)) {
         addIssue({
           severity: 'WARNING',
-          layer: 'L1_模型健康與法規',
-          ruleId: 'L1-REG-CORRIDOR',
+          layer: 'L5_建築技術規則檢討',
+          ruleId: 'CODE-92-CORRIDOR-WIDTH',
           series: defaultPlanSeries,
           elementId: fc.RoomId || fc.ElementId || '',
-          summary: `走廊淨寬不足 ${reqMin} mm：${fc.RoomName || fc.Name || '-'}`,
+          summary: `[§92] 走廊淨寬不足 ${reqMin} mm：${fc.RoomName || fc.Name || '-'}`,
           detail: `最小實測寬度：${fc.MinWidthMm ?? fc.minWidthMm ?? '-'} mm`,
           recommendedAction: '確認隔間牆淨距是否符合建技規走廊寬度要求。',
         });
       }
     }
-    regulatory.push({
-      title: `走廊淨寬分析 (≥${reqMin}mm)`,
+    recordCodeCheck({
+      article: '建技規 §92',
+      category: '避難與動線',
+      title: '走廊淨寬分析',
       status: failCorridors.length > 0 ? 'WARNING' : 'PASS',
+      checkedCount: corridors.length,
+      failCount: failCorridors.length,
+      threshold: `≥ ${reqMin} mm`,
       summary: failCorridors.length > 0 ? `${failCorridors.length} 處走廊段寬度低於門檻` : `已分析 ${corridors.length} 個走道空間（最小 ${corridors[0]?.MinWidthMm ?? '-'} mm），全數合格`,
-      detail: `門檻：${reqMin} mm`,
+      detail: `依用途單側基準 ${reqMin} mm 檢討。`,
+      sampleElementIds: failCorridors.map((fc) => fc.RoomId || fc.ElementId),
     });
   }
 
@@ -396,6 +518,7 @@ function buildAudit(inputDir, rules, opts = {}) {
     moduleStatus.push({ module: 'Regulatory_SmokeWindows', status: 'RAN' });
     let smokeFailCount = 0;
     let totalRoomsChecked = 0;
+    const smokeFailIds = [];
     const levelSummaries = [];
     for (const { file, data } of smokeFiles) {
       const lvl = data.LevelName || file;
@@ -411,15 +534,17 @@ function buildAudit(inputDir, rules, opts = {}) {
         const isFail = r.Passed === false || r.passed === false || r.Status === 'FAIL' || sObj.IsCompliant === false || sObj.Result === 'FAIL';
         if (isFail) {
           smokeFailCount++;
+          const rid = r.RoomId || r.ElementId || '';
+          if (rid) smokeFailIds.push(rid);
           const eff = sObj.TotalEffectiveArea ?? r.EffectiveAreaSqm ?? '-';
           const req = sObj.RequiredArea ?? r.RequiredAreaSqm ?? '-';
           addIssue({
             severity: 'WARNING',
-            layer: 'L1_模型健康與法規',
-            ruleId: 'L1-REG-SMOKE',
+            layer: 'L5_建築技術規則檢討',
+            ruleId: 'CODE-101-SMOKE-WINDOW',
             series: defaultPlanSeries,
-            elementId: r.RoomId || r.ElementId || '',
-            summary: `無足夠自然排煙窗面積 (${lvl})：${r.RoomNumber || ''} ${r.RoomName || r.Name || '-'}`,
+            elementId: rid,
+            summary: `[§101/無窗居室] 無足夠自然排煙窗面積 (${lvl})：${r.RoomNumber || ''} ${r.RoomName || r.Name || '-'}`,
             detail: `有效面積 ${eff} m² / 2%需求 ${req} m²（房間面積 ${r.RoomArea ?? '-'} m²，若採機械排煙請忽略）`,
             recommendedAction: '核對該居室是否已配置機械排煙設備，或調整外窗可開啟高度至天花板下 80 cm 內。',
           });
@@ -427,11 +552,237 @@ function buildAudit(inputDir, rules, opts = {}) {
       }
     }
     if (smokeFailCount > 0) regFailures++;
-    regulatory.push({
+    recordCodeCheck({
+      article: '建技規 §100·§101',
+      category: '防煙與排煙',
       title: '排煙窗有效面積檢討 (天花下80cm ≥ 2%)',
       status: smokeFailCount > 0 ? 'WARNING' : 'PASS',
+      checkedCount: totalRoomsChecked,
+      failCount: smokeFailCount,
+      threshold: '天花下 80 cm 內可開有效面積 ≥ 2%',
       summary: smokeFailCount > 0 ? `已檢討 ${totalRoomsChecked} 間，${smokeFailCount} 間自然排煙面積不足（須核對機械排煙）` : `已檢討 ${totalRoomsChecked} 間，全數符合`,
       detail: levelSummaries.join('、') || `已掃描 ${smokeFiles.length} 個樓層`,
+      sampleElementIds: smokeFailIds,
+    });
+  }
+
+  const daylightData = readJsonSafe(path.join(inputDir, 'reg_daylight.json'));
+  if (daylightData) {
+    moduleStatus.push({ module: 'Regulatory_Daylight', status: 'RAN' });
+    const rooms = normalizeArray(daylightData, ['Rooms', 'rooms', 'Results', 'Items']);
+    const genRatio = bcCfg.daylightGeneralRatio || 0.125;
+    const classRatio = bcCfg.daylightClassroomRatio || 0.2;
+    const cutoffCm = bcCfg.daylightSillCutoffCm ?? 75;
+    const classKws = bcCfg.classroomKeywords || ['教室', '幼兒園', 'Classroom'];
+    const fails = [];
+    for (const r of rooms) {
+      const rName = String(r.RoomName || r.Name || '');
+      const areaM2 = Number(r.AreaSqm ?? r.RoomArea ?? (typeof r.AreaSqft === 'number' ? r.AreaSqft * 0.09290304 : 0));
+      if (areaM2 <= 0.1) continue;
+      let effM2 = Number(r.EffectiveDaylightAreaSqm ?? NaN);
+      if (Number.isNaN(effM2)) {
+        effM2 = 0;
+        for (const op of r.Openings || r.Windows || []) {
+          if (op.IsExterior === false) continue;
+          const wCm = Number(op.WidthCm ?? (typeof op.WidthMm === 'number' ? op.WidthMm / 10 : 0));
+          const hCm = Number(op.HeightCm ?? (typeof op.HeightMm === 'number' ? op.HeightMm / 10 : 0));
+          const sillCm = Number(op.SillCm ?? (typeof op.SillMm === 'number' ? op.SillMm / 10 : 0));
+          const effH = Math.max(0, (sillCm + hCm) - Math.max(sillCm, cutoffCm));
+          effM2 += (wCm * effH) / 10000;
+        }
+      }
+      const reqRatio = classKws.some((k) => rName.includes(k)) ? classRatio : genRatio;
+      const ratio = effM2 / areaM2;
+      if (ratio < reqRatio - 0.002) {
+        const rid = r.RoomId || r.ElementId || '';
+        fails.push(rid);
+        addIssue({
+          severity: 'WARNING',
+          layer: 'L5_建築技術規則檢討',
+          ruleId: 'CODE-41-DAYLIGHT',
+          series: defaultPlanSeries,
+          elementId: rid,
+          summary: `[§41] 居室有效採光比例不足 ${(reqRatio * 100).toFixed(1)}%（實測 ${(ratio * 100).toFixed(1)}%）：${rName}`,
+          detail: `有效採光=${effM2.toFixed(2)} m²／居室面積=${areaM2.toFixed(2)} m²（依 §42 扣除 ${cutoffCm} cm 以下）`,
+          recommendedAction: '確認外窗寬高與窗台高或人工採光適用性。',
+        });
+      }
+    }
+    if (fails.length > 0) regFailures++;
+    recordCodeCheck({
+      article: '建技規 §40~§42',
+      category: '採光與通風',
+      title: '居室自然採光有效面積',
+      status: fails.length > 0 ? 'WARNING' : 'PASS',
+      checkedCount: rooms.length,
+      failCount: fails.length,
+      threshold: `一般 ≥ ${(genRatio * 100).toFixed(1)}%／教室 ≥ ${(classRatio * 100).toFixed(1)}%（扣 ${cutoffCm}cm 以下）`,
+      summary: fails.length > 0 ? `檢討 ${rooms.length} 間居室，${fails.length} 間採光不足` : `檢討 ${rooms.length} 間居室，全數合格`,
+      detail: '依 get_room_daylight_info 輸出計算 §42 有效採光面積。',
+      sampleElementIds: fails,
+    });
+  }
+
+  const extOpeningData = readJsonSafe(path.join(inputDir, 'reg_exterior_openings.json'));
+  if (extOpeningData) {
+    moduleStatus.push({ module: 'Regulatory_ExteriorOpenings', status: 'RAN' });
+    const items = normalizeArray(extOpeningData, ['Violations', 'Results', 'Details', 'details', 'Items']);
+    const fails = items.filter((it) => it.Passed === false || it.passed === false || it.Status === 'FAIL' || it.status === 'FAIL' || it.checkResults?.article45?.status === 'FAIL' || it.checkResults?.article110?.status === 'FAIL');
+    const failCount = extOpeningData.ViolationsCount ?? extOpeningData.summary?.violations ?? fails.length;
+    const ids = fails.map((f) => f.OpeningId || f.openingId || f.ElementId).filter(Boolean);
+    if (failCount > 0) {
+      regFailures++;
+      addIssue({
+        severity: 'WARNING',
+        layer: 'L5_建築技術規則檢討',
+        ruleId: 'CODE-45-110-EXTERIOR',
+        series: defaultPlanSeries,
+        elementId: ids.slice(0, 5).join(', '),
+        summary: `[§45·§110] 外牆開口鄰地距或防火間隔異常 (${failCount} 處)`,
+        detail: `已檢查 ${extOpeningData.summary?.totalOpenings ?? items.length} 處外牆開口。`,
+        recommendedAction: '核對境界線退縮距離、不透視玻璃磚或 1hr/0.5hr 防火門窗配置。',
+      });
+    }
+    recordCodeCheck({
+      article: '建技規 §45·§110',
+      category: '外牆開口與防火',
+      title: '外牆開口鄰地距與防火間隔',
+      status: failCount > 0 ? 'WARNING' : 'PASS',
+      checkedCount: extOpeningData.summary?.totalOpenings ?? items.length,
+      failCount,
+      threshold: '鄰界 ≥ 1.0m／防火 1.5m(1hr)·3.0m(0.5hr)',
+      summary: failCount > 0 ? `${failCount} 處外牆開口需檢討退縮或防火時效` : '外牆開口退縮與防火間隔檢討合格',
+      detail: '依 check_exterior_wall_openings 唯讀結果彙整。',
+      sampleElementIds: ids,
+    });
+  }
+
+  const floorOpenData = readJsonSafe(path.join(inputDir, 'reg_floor_openings.json'));
+  if (floorOpenData) {
+    moduleStatus.push({ module: 'Regulatory_FloorOpenings', status: 'RAN' });
+    const floors = normalizeArray(floorOpenData, ['Levels', 'Floors', 'Results', 'Items']);
+    const fails = floors.filter((f) => f.IsWindowlessFloor === true || f.Passed === false || f.Status === 'FAIL');
+    if (fails.length > 0) {
+      regFailures++;
+      for (const fl of fails) {
+        addIssue({
+          severity: 'WARNING',
+          layer: 'L5_建築技術規則檢討',
+          ruleId: 'CODE-FIRE4-WINDOWLESS-FLOOR',
+          series: defaultPlanSeries,
+          summary: `[消防§4+§28③] 判定為無開口樓層：${fl.LevelName || fl.Level || '-'}`,
+          detail: `有效開口=${fl.EffectiveAreaSqm ?? '-'} m²／1/30門檻=${fl.RequiredAreaSqm ?? '-'} m²`,
+          recommendedAction: '確認 ≥1000 m² 樓層之搶救有效開口或機械排煙設備設置。',
+        });
+      }
+    }
+    recordCodeCheck({
+      article: '消防設置標準 §4·§28③',
+      category: '防煙與排煙',
+      title: '無開口樓層判定 (有效開口 ≥ 1/30)',
+      status: fails.length > 0 ? 'WARNING' : 'PASS',
+      checkedCount: floors.length,
+      failCount: fails.length,
+      threshold: '有效開口面積 ≥ 樓地板 1/30（≥1000m² 須設排煙）',
+      summary: fails.length > 0 ? `${fails.length} 個樓層判定為無開口樓層` : `檢討 ${floors.length} 個樓層，開口面積皆達 1/30`,
+      detail: '依 check_floor_effective_openings 輸出檢討。',
+    });
+  }
+
+  const sanitaryData = readJsonSafe(path.join(inputDir, 'reg_sanitary.json'));
+  if (sanitaryData) {
+    moduleStatus.push({ module: 'Regulatory_Sanitary', status: 'RAN' });
+    const isCompliant = sanitaryData.IsCompliant ?? sanitaryData.Passed ?? (Number(sanitaryData.ShortageCount || 0) === 0);
+    const failCount = isCompliant === false ? Math.max(1, Number(sanitaryData.ShortageCount || 1)) : 0;
+    if (failCount > 0) {
+      regFailures++;
+      addIssue({
+        severity: 'WARNING',
+        layer: 'L5_建築技術規則檢討',
+        ruleId: 'CODE-37-SANITARY',
+        series: 'MODEL',
+        summary: `[§37] 衛生設備數量不足法規要求：${sanitaryData.Summary || '請核對大便器／小便器／洗面盆數量'}`,
+        detail: sanitaryData.Detail || JSON.stringify(sanitaryData.Required || {}),
+        recommendedAction: '補齊衛生設備數量或確認適用建築用途分類。',
+      });
+    }
+    recordCodeCheck({
+      article: '建技規 §37',
+      category: '衛生設備',
+      title: '衛生設備設置數量檢討',
+      status: failCount > 0 ? 'WARNING' : 'PASS',
+      checkedCount: Number(sanitaryData.TotalFixtures ?? 1),
+      failCount,
+      threshold: '依用途人數基準配設 WC／小便器／洗面盆',
+      summary: sanitaryData.Summary || (failCount > 0 ? '部分衛生設備數量不足' : '衛生設備數量符合試算基準'),
+      detail: sanitaryData.Detail || '依 check_sanitary_fixture_requirements 結果檢討。',
+    });
+  }
+
+  const parkingData = readJsonSafe(path.join(inputDir, 'reg_parking.json'));
+  if (parkingData) {
+    moduleStatus.push({ module: 'Regulatory_Parking', status: 'RAN' });
+    const items = normalizeArray(parkingData, ['Stalls', 'Spaces', 'Results', 'Items']);
+    const fails = items.filter((p) => p.Passed === false || p.Status === 'FAIL');
+    const failCount = parkingData.FailedCount ?? fails.length;
+    const ids = fails.map((p) => p.ElementId || p.Id).filter(Boolean);
+    if (failCount > 0) {
+      regFailures++;
+      addIssue({
+        severity: 'WARNING',
+        layer: 'L5_建築技術規則檢討',
+        ruleId: 'CODE-59-62-PARKING',
+        series: defaultPlanSeries,
+        elementId: ids.slice(0, 5).join(', '),
+        summary: `[§59~§62·§167-6] 停車空間尺寸／數量或淨高異常 (${failCount} 項)`,
+        detail: parkingData.Summary || '',
+        recommendedAction: '核對車位尺寸(250×550/350×550cm)、無障礙比率與梁下淨高(≥210cm)。',
+      });
+    }
+    recordCodeCheck({
+      article: '建技規 §59~§62·§167-6',
+      category: '停車空間',
+      title: '停車位尺寸、法定數量與淨高',
+      status: failCount > 0 ? 'WARNING' : 'PASS',
+      checkedCount: parkingData.TotalCount ?? items.length,
+      failCount,
+      threshold: '一般 250×550／無障礙 350×550 cm／淨高 ≥ 210 cm',
+      summary: parkingData.Summary || (failCount > 0 ? `${failCount} 處停車位異常` : '停車空間檢討全數合格'),
+      detail: parkingData.Detail || '依 reg_parking.json 檢討。',
+      sampleElementIds: ids,
+    });
+  }
+
+  const slopeData = readJsonSafe(path.join(inputDir, 'reg_floor_slopes.json'));
+  if (slopeData) {
+    moduleStatus.push({ module: 'Regulatory_FloorSlopes', status: 'RAN' });
+    const slabs = normalizeArray(slopeData, ['Slabs', 'Floors', 'Results', 'Items']);
+    const fails = slabs.filter((s) => s.Passed === false || s.Status === 'FAIL');
+    const ids = fails.map((s) => s.ElementId || s.FloorId).filter(Boolean);
+    if (fails.length > 0) {
+      regFailures++;
+      addIssue({
+        severity: 'WARNING',
+        layer: 'L5_建築技術規則檢討',
+        ruleId: 'CODE-167-SLOPE',
+        series: defaultPlanSeries,
+        elementId: ids.slice(0, 5).join(', '),
+        summary: `[§167·排水坡度] ${fails.length} 片室外／坡道樓板坡度超出檢核門檻`,
+        detail: fails.slice(0, 4).map((s) => `${s.ElementId || '-'}(${s.MinSlopePct ?? '-'}%~${s.MaxSlopePct ?? '-'}%)`).join('、'),
+        recommendedAction: '核對排水坡度或無障礙坡道 1/12 限制。',
+      });
+    }
+    recordCodeCheck({
+      article: '建技規 §167-1·排水',
+      category: '無障礙與地坪',
+      title: '樓板坡度／無障礙坡道分析',
+      status: fails.length > 0 ? 'WARNING' : 'PASS',
+      checkedCount: slabs.length,
+      failCount: fails.length,
+      threshold: '無障礙坡道 ≤ 1/12 (8.33%)',
+      summary: fails.length > 0 ? `${fails.length} 片樓板坡度異常` : `已分析 ${slabs.length} 片樓板坡度，全數符合`,
+      detail: '依 analyze_floor_slopes 輸出檢討。',
+      sampleElementIds: ids,
     });
   }
 
@@ -897,7 +1248,7 @@ function buildAudit(inputDir, rules, opts = {}) {
   const warningCount = issues.filter((i) => i.severity === 'WARNING').length;
   const infoCount = issues.filter((i) => i.severity === 'INFO').length;
 
-  const layersOrder = ['L1_模型健康與法規', 'L2_圖表與元件對帳', 'L3_視圖與樣板標準', 'L4_圖紙版面與索引'];
+  const layersOrder = ['L1_模型健康與法規', 'L2_圖表與元件對帳', 'L3_視圖與樣板標準', 'L4_圖紙版面與索引', 'L5_建築技術規則檢討'];
   const layerStats = layersOrder.map((l) => {
     const arr = issues.filter((i) => i.layer === l);
     return {
@@ -934,6 +1285,7 @@ function buildAudit(inputDir, rules, opts = {}) {
       profileName: rules.profileName || 'Custom',
       generatedAt: new Date().toISOString().replace('T', ' ').slice(0, 19),
       linkedModelSummary,
+      occupancyProfile: occupancyProfileLabel,
       moduleStatus,
     },
     summary: {
@@ -944,8 +1296,12 @@ function buildAudit(inputDir, rules, opts = {}) {
       infoCount,
       totalModelWarnings: modelWarnings?.totalWarningsInModel ?? normalizedWarnings.reduce((a, b) => a + b.count, 0),
       modelWarningGroups: normalizedWarnings.length,
-      regulatoryChecksRan: regulatory.length,
+      regulatoryChecksRan: buildingCodeChecks.length || regulatory.length,
       regulatoryFailures: regFailures,
+      buildingCodePassed: buildingCodeChecks.filter((c) => c.status === 'PASS').length,
+      buildingCodeWarnings: buildingCodeChecks.filter((c) => c.status === 'WARNING').length,
+      buildingCodeBlockers: buildingCodeChecks.filter((c) => c.status === 'BLOCKER').length,
+      buildingCodeManual: buildingCodeChecks.filter((c) => c.status === 'MANUAL' || c.status === 'SKIPPED').length,
       readinessScore,
     },
     layerStats,
@@ -954,6 +1310,7 @@ function buildAudit(inputDir, rules, opts = {}) {
     sheetMatrix,
     modelWarnings: normalizedWarnings,
     regulatory,
+    buildingCodeChecks,
     doorWindowRows: dwAuditRows,
   };
 }
@@ -977,12 +1334,14 @@ function loadScreenshots(dir) {
 }
 
 function renderMarkdownSummary(result) {
-  const { meta, summary, layerStats, issues, regulatory } = result;
+  const { meta, summary, layerStats, issues, regulatory, buildingCodeChecks } = result;
   const topBlockers = issues.filter((i) => i.severity === 'BLOCKER').slice(0, 15);
+  const codeArr = buildingCodeChecks || [];
   return `# Revit 出圖前模型與圖紙檢核摘要
 
 - **專案**：\`${meta.documentTitle}\`
 - **規則設定**：\`${meta.profileName}\`
+- **用途類組**：\`${meta.occupancyProfile || '依規則檔預設'}\`
 - **檢核時間**：${meta.generatedAt}
 - **目標圖紙數**：${summary.targetSheetCount} 張（模型共 ${summary.totalSheetsInModel} 張）
 - **出圖準備度評分**：**${summary.readinessScore}%**（${summary.blockerCount > 0 ? '禁止出圖 BLOCKER' : (summary.warningCount > 0 ? '需複核 WARNING' : '可出圖 PASS')}）
@@ -995,13 +1354,13 @@ function renderMarkdownSummary(result) {
 | INFO (建議改善) | ${summary.infoCount} |
 | Revit 模型警告總數 | ${summary.totalModelWarnings} (${summary.modelWarningGroups} 類) |
 
-## 2. 四層分布
+## 2. 五層分布
 | 檢核層 | BLOCKER | WARNING | INFO |
 | :--- | ---: | ---: | ---: |
 ${layerStats.map((l) => `| ${l.label} | ${l.blocker} | ${l.warning} | ${l.info} |`).join('\n')}
 
-## 3. 法規預檢結果
-${regulatory.length ? regulatory.map((r) => `- **[${r.status}] ${r.title}**：${r.summary}（${r.detail}）`).join('\n') : '- 本次未納入法規預檢資料'}
+## 3. 台灣建築技術規則檢討 (L5)
+${codeArr.length ? codeArr.map((c) => `- **[${c.status}] ${c.article} ${c.title}**：${c.summary}（基準：${c.threshold}）`).join('\n') : (regulatory.length ? regulatory.map((r) => `- **[${r.status}] ${r.title}**：${r.summary}（${r.detail}）`).join('\n') : '- 本次未納入法規檢討資料')}
 
 ## 4. 前 15 項 BLOCKER 待修正清單
 ${topBlockers.map((b) => `- **${b.id}** [${b.sheetNumber || b.series}] ${b.summary} — ${b.detail}`).join('\n')}
@@ -1050,7 +1409,9 @@ function main() {
         ['WARNING 總數', result.summary.warningCount, '須人工複核簽認'],
         ['INFO 總數', result.summary.infoCount, '建議改善項目'],
         ['Revit 模型警告總數', result.summary.totalModelWarnings, `共 ${result.summary.modelWarningGroups} 個警告群組`],
-        ...result.layerStats.map((l) => [l.label, `B:${l.blocker} / W:${l.warning} / I:${l.info}`, '四層分類統計']),
+        ['建築技術規則用途類組', result.meta.occupancyProfile || '依規則檔預設', '台灣建築技術規則建築設計施工編'],
+        ['技術規則檢討 (L5)', `通過 ${result.summary.buildingCodePassed} / 警告 ${result.summary.buildingCodeWarnings} / 禁止 ${result.summary.buildingCodeBlockers} / 人工 ${result.summary.buildingCodeManual}`, '詳見 05_技術規則檢討 工作表'],
+        ...result.layerStats.map((l) => [l.label, `B:${l.blocker} / W:${l.warning} / I:${l.info}`, '五層分類統計']),
       ],
     },
     {
@@ -1122,6 +1483,28 @@ function main() {
         ...result.regulatory.map((r) => [r.status, '法規預檢', `${r.title}：${r.summary}`, r.detail]),
         ...result.modelWarnings.map((w) => [w.severity, w.count, w.message, (w.sampleElementIds || []).join(', ')]),
       ],
+    },
+    {
+      name: '05_技術規則檢討',
+      rowSeverityColIndex: 0,
+      columns: [
+        { header: '狀態', width: 12 },
+        { header: '法規條文', width: 18 },
+        { header: '檢討類別', width: 16 },
+        { header: '檢討項目', width: 26 },
+        { header: '檢核數', width: 10 },
+        { header: '異常數', width: 10 },
+        { header: '法定基準門檻', width: 34 },
+        { header: '實測摘要', width: 38 },
+        { header: '明細與範例 ElementId', width: 48 },
+        { header: '設計確認 / 簽核備註', width: 20 },
+      ],
+      rows: (result.buildingCodeChecks || []).map((c) => {
+        const ids = (c.sampleElementIds || []).join(', ');
+        const det = ids ? (c.detail ? `${c.detail} (ID: ${ids})` : `ID: ${ids}`) : (c.detail || '');
+        const note = c.status === 'PASS' ? '符合' : (c.status === 'MANUAL' ? '待設計端補齊/確認' : '待修正複核');
+        return [c.status, c.article, c.category, c.title, c.checkedCount, c.failCount, c.threshold, c.summary, det, note];
+      }),
     },
   ]);
 

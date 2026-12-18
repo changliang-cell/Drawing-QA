@@ -106,6 +106,81 @@ function validatePreIssueQaProfile(obj) {
     }
   }
 
+  if (obj.buildingCodeConfig) {
+    const bc = obj.buildingCodeConfig;
+    const validProfiles = new Set([
+      'residential',
+      'office_commercial',
+      'assembly_mall',
+      'school',
+      'hospital',
+      'factory_warehouse',
+    ]);
+    if (bc.occupancyProfile !== undefined && !validProfiles.has(bc.occupancyProfile)) {
+      errors.push(`buildingCodeConfig.occupancyProfile 無效 (${bc.occupancyProfile})，允許值為: ${[...validProfiles].join(', ')}`);
+    }
+    if (bc.article33Column !== undefined && (!Number.isInteger(bc.article33Column) || bc.article33Column < 1 || bc.article33Column > 4)) {
+      errors.push(`buildingCodeConfig.article33Column 必須為 1~4 的整數（目前為 ${JSON.stringify(bc.article33Column)}）`);
+    }
+    if (bc.parkingUsageCategory !== undefined && (!Number.isInteger(bc.parkingUsageCategory) || bc.parkingUsageCategory < 1 || bc.parkingUsageCategory > 4)) {
+      errors.push(`buildingCodeConfig.parkingUsageCategory 必須為 1~4 的整數（目前為 ${JSON.stringify(bc.parkingUsageCategory)}）`);
+    }
+    for (const numKey of [
+      'roomMinClearHeightCm',
+      'classroomMinClearHeightCm',
+      'stairMinRailingHeightCm',
+      'guardrailMinHeightCm',
+      'guardrailHighRiseMinHeightCm',
+      'highRiseFloorElevationM',
+      'daylightSillCutoffCm',
+      'exteriorOpeningMinBoundaryDistM',
+      'exteriorFireSetback1HrM',
+      'exteriorFireSetbackHalfHrM',
+      'windowSillSafetyLowRiseCm',
+      'windowSillSafetyHighRiseCm',
+      'parkingStandardWidthCm',
+      'parkingStandardLengthCm',
+      'parkingAccessibleWidthCm',
+      'parkingAccessibleLengthCm',
+      'parkingMinClearHeightCm',
+      'parkingLoadingClearHeightCm',
+      'parkingBusClearHeightCm',
+      'corridorDoubleSidedMinWidthMm',
+      'corridorSingleSidedMinWidthMm',
+      'smokeWindowRoomAreaThresholdM2',
+      'smokeZoneMaxAreaM2',
+      'smokeZoneBandHeightCm',
+      'windowlessFloorAreaThresholdM2',
+      'sanitaryAreaPerPersonM2',
+      'accessibleEntranceDoorMinWidthCm',
+      'accessibleInteriorDoorMinWidthCm',
+      'rampMinWidthCm',
+    ]) {
+      if (bc[numKey] !== undefined) {
+        assertPositiveNumber(errors, `buildingCodeConfig.${numKey}`, bc[numKey]);
+      }
+    }
+    for (const ratioKey of [
+      'daylightGeneralRatio',
+      'daylightClassroomRatio',
+      'accessibleParkingMinRatio',
+      'smokeWindowMinAreaRatio',
+      'windowlessFloorOpeningRatio',
+      'sanitaryMaleRatio',
+      'rampMaxSlopeRatio',
+    ]) {
+      if (bc[ratioKey] !== undefined) {
+        const val = bc[ratioKey];
+        if (typeof val !== 'number' || Number.isNaN(val) || val <= 0 || val > 1) {
+          errors.push(`buildingCodeConfig.${ratioKey} 必須為介於 (0, 1] 的比例數值（目前為 ${JSON.stringify(val)}）`);
+        }
+      }
+    }
+    if (bc.stairFinishAllowanceCm !== undefined && (typeof bc.stairFinishAllowanceCm !== 'number' || Number.isNaN(bc.stairFinishAllowanceCm) || bc.stairFinishAllowanceCm < 0)) {
+      errors.push(`buildingCodeConfig.stairFinishAllowanceCm 必須為 >= 0 的數字（目前為 ${JSON.stringify(bc.stairFinishAllowanceCm)}）`);
+    }
+  }
+
   return { schema: 'pre-issue-qa', errors };
 }
 

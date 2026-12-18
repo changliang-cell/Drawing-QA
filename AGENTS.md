@@ -8,7 +8,7 @@
 
 | 模式 | 適用情境 | 必讀規格手冊（位於 `skills/drawing-audit-suite/`） | 對應設定檔範本 |
 |---|---|---|---|
-| **Mode A｜Revit 出圖前四層 QA/QC** | 已連接 `revit-mcp`，執行出圖前模型健康、法規預檢、門窗表對帳、視圖樣板、柱位／樓梯詳圖、圖紙索引與版面視埠重疊稽核 | [01-revit-pre-issue-qa.md](./skills/drawing-audit-suite/references/01-revit-pre-issue-qa.md)<br>[02-drawing-standards.md](./skills/drawing-audit-suite/references/02-drawing-standards.md) | `rules/tw-ar-dd.preset.json`<br>`rules/tw-permit-a.preset.json`<br>`rules/project-profile.template.json` |
+| **Mode A｜Revit 出圖前五層 QA/QC** | 已連接 `revit-mcp`，執行出圖前模型健康、門窗表對帳、視圖樣板、柱位／樓梯詳圖、圖紙索引、視埠重疊與**台灣《建築技術規則》檢討 (L5)** | [01-revit-pre-issue-qa.md](./skills/drawing-audit-suite/references/01-revit-pre-issue-qa.md)<br>[02-drawing-standards.md](./skills/drawing-audit-suite/references/02-drawing-standards.md)<br>[05-building-technical-regulations.md](./skills/drawing-audit-suite/references/05-building-technical-regulations.md) | `rules/tw-ar-dd.preset.json`<br>`rules/tw-permit-a.preset.json`<br>`rules/project-profile.template.json` |
 | **Mode B｜CAD (DWG) vs Revit 結構圖模比對** | 核對最新版結構平面圖（DWG）與 Revit 結構模型，含座標對位、梁柱漏繪／偏移／斷面／雙層梁、改圖雲線、跨棟錯層 QA 與假陽性排除 | [03-cad-revit-structural-audit.md](./skills/drawing-audit-suite/references/03-cad-revit-structural-audit.md) | `rules/structural-cad-audit.template.json` |
 | **Mode C｜無 MCP 通用審圖** | 未安裝 `revit-mcp` 之電腦、PDF／CAD／Excel 人工審圖或一般網頁 AI 對話 | [04-universal-drawing-checklist.md](./skills/drawing-audit-suite/references/04-universal-drawing-checklist.md) | 依專案現有標準與六維度檢核表執行 |
 
@@ -19,8 +19,9 @@
 1. **核對階段零模型污染（絕對唯讀）**：
    - `batch_apply_view_template` 必設 `dryRun: true`、`skipIfSameTemplate: true`。
    - `align_titleblocks_on_sheets` 與 `position_viewports_on_sheet` 必設 `dryRun: true`。
-   - `check_smoke_exhaust_windows` 必設 `colorize: false`。
+   - `check_smoke_exhaust_windows` 必設 `colorize: false`；`check_exterior_wall_openings` 必設 `colorizeViolations: false`。
    - `check_beam_clear_height` 必設 `createMarkers: false`、`highlightInView: false`。
+   - `analyze_floor_slopes` 必省略 `paramName`（不回寫模型參數）。
    - 核對完成後不得觸發 `save_document` 或留下標記／臨時文字／顏色覆寫。
 2. **修改階段之元件保護邊界**（僅於使用者明確核准修正後適用）：
    - 嚴禁對 **Pinned 鎖定元件**、**多實例模型群組（Model Group）** 或 **端點接合鎖定（Join-locked）** 構件未經許可強制拆組、強制解除鎖定或刪除；此類項目應列為 `P0` 手動／群組編輯清單。
@@ -51,7 +52,7 @@
 
 ## 4. 跨電腦環境自動降級機制
 
-1. **Level 1（完整自動化）**：偵測到 `revit-mcp` 且本機具 Node.js（v18+）→ 依 Mode A / Mode B 進行唯讀採樣，並以 `scripts/audit-engine.mjs` 產出離線互動 HTML (`qa-report.html`)、5 工作表 Excel 簽核表 (`qa-signoff.xlsx`)、結構化 JSON 與 Markdown 摘要。
+1. **Level 1（完整自動化）**：偵測到 `revit-mcp` 且本機具 Node.js（v18+）→ 依 Mode A / Mode B 進行唯讀採樣，並以 `scripts/audit-engine.mjs` 產出離線互動 HTML (`qa-report.html`)、6 工作表 Excel 簽核表 (`qa-signoff.xlsx`)、結構化 JSON 與 Markdown 摘要。
 2. **Level 2（離線檔案分析）**：無 `revit-mcp`，但具 DWG／PDF／Excel／匯出明細表 → 執行 CAD/PDF/明細表比對（參考 Mode B 圖層與幾何規則及 Mode C 跨表對帳），產出同等四級 Markdown 報告與調整清單。
 3. **Level 3（純人工與通用對話審圖）**：僅有截圖、圖面 PDF 或文字描述 → 逐項套用 `04-universal-drawing-checklist.md` 六維度檢核表產出待澄清與待修清單。
 

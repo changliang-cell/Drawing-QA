@@ -47,7 +47,7 @@ namespace DrawingAudit.Engine
             return pa.Length.CompareTo(pb.Length);
         }
 
-        private sealed class IssueSink
+        internal sealed class IssueSink
         {
             private readonly List<AuditIssue> _issues;
             private int _seq = 1;
@@ -322,8 +322,7 @@ namespace DrawingAudit.Engine
                     }
                 }
 
-                // L1.4 Stairs & Optional 3D Headroom Check
-                EvaluateStairRegulations(doc, rules, opts, stairSeries, ref regFailures, result, moduleStatus, sink);
+                // L1.4 Stairs & Building Code checks are evaluated in Layer 5 (L5_建築技術規則檢討)
             }
             else
             {
@@ -862,6 +861,18 @@ namespace DrawingAudit.Engine
                 }
             }
 
+            // =====================================================================
+            // LAYER 5: Taiwan Building Technical Regulations Review (建築技術規則檢討)
+            // =====================================================================
+            if (opts.RunBuildingCodeReview)
+            {
+                BuildingCodeReviewEngine.Evaluate(doc, rules, opts, ref regFailures, result, moduleStatus, sink);
+            }
+            else
+            {
+                moduleStatus.Add(new ModuleStatusRow { Module = "Layer5_BuildingCodeReview", Status = "SKIPPED", Note = "使用者取消勾選技術規則檢討" });
+            }
+
             // Final stats & readiness score
             int blockerCount = issues.Count(i => i.Severity == "BLOCKER");
             int warningCount = issues.Count(i => i.Severity == "WARNING");
@@ -872,7 +883,8 @@ namespace DrawingAudit.Engine
                 "L1_模型健康與法規",
                 "L2_圖表與元件對帳",
                 "L3_視圖與樣板標準",
-                "L4_圖紙版面與索引"
+                "L4_圖紙版面與索引",
+                "L5_建築技術規則檢討"
             };
             foreach (string l in layersOrder)
             {
@@ -917,8 +929,12 @@ namespace DrawingAudit.Engine
             result.Summary.BlockerCount = blockerCount;
             result.Summary.WarningCount = warningCount;
             result.Summary.InfoCount = infoCount;
-            result.Summary.RegulatoryChecksRan = result.Regulatory.Count;
+            result.Summary.RegulatoryChecksRan = result.BuildingCodeChecks.Count > 0 ? result.BuildingCodeChecks.Count : result.Regulatory.Count;
             result.Summary.RegulatoryFailures = regFailures;
+            result.Summary.BuildingCodePassed = result.BuildingCodeChecks.Count(c => c.Status == "PASS");
+            result.Summary.BuildingCodeWarnings = result.BuildingCodeChecks.Count(c => c.Status == "WARNING");
+            result.Summary.BuildingCodeBlockers = result.BuildingCodeChecks.Count(c => c.Status == "BLOCKER");
+            result.Summary.BuildingCodeManual = result.BuildingCodeChecks.Count(c => c.Status == "MANUAL" || c.Status == "SKIPPED");
             result.Summary.ReadinessScore = readinessScore;
 
             return result;

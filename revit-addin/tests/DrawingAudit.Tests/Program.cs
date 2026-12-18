@@ -44,6 +44,13 @@ namespace DrawingAudit.Tests
                 {
                     AssertTrue(AuditRules.ToRegex(kv.Value.SheetPattern) != null, "Invalid series regex " + kv.Key + " in " + rf);
                 }
+                AssertTrue(rules.BuildingCodeConfig != null && rules.BuildingCodeConfig.Enabled, "BuildingCodeConfig missing/disabled in " + rf);
+                foreach (string occ in new[] { "residential", "office_commercial", "assembly_mall", "school", "hospital", "factory_warehouse" })
+                {
+                    BuildingCodeConfig eff = rules.BuildingCodeConfig.ResolveEffective(occ, rules.RegulatoryThresholds);
+                    eff.GetArticle33Thresholds(out double w, out double r, out double t, out double rr);
+                    AssertTrue(w >= 75.0 && r > 0 && t > 0 && rr >= 300.0, "Invalid Article33 thresholds for " + occ);
+                }
                 Console.WriteLine("PASS_RULE_LOAD: " + rf + " (" + rules.ProfileName + ")");
             }
 
@@ -54,6 +61,7 @@ namespace DrawingAudit.Tests
             res.Meta.GeneratedAt = "2026-12-18 15:30:00";
             res.Meta.ElapsedMs = 42;
             res.Meta.LinkedModelSummary = "STRUCT.rvt (已載入)";
+            res.Meta.OccupancyProfile = "辦公・旅館 (G-2/B-4)";
             res.Meta.ModuleStatus.Add(new ModuleStatusRow { Module = "ProjectInfo", Status = "RAN", Note = "OK" });
 
             res.Summary.TotalSheetsInModel = 10;
@@ -61,6 +69,10 @@ namespace DrawingAudit.Tests
             res.Summary.BlockerCount = 1;
             res.Summary.WarningCount = 1;
             res.Summary.InfoCount = 0;
+            res.Summary.BuildingCodePassed = 1;
+            res.Summary.BuildingCodeWarnings = 1;
+            res.Summary.BuildingCodeBlockers = 1;
+            res.Summary.BuildingCodeManual = 1;
             res.Summary.ReadinessScore = 76;
 
             res.LayerStats.Add(new LayerStatRow { Label = "L4_圖紙版面與索引", Blocker = 1, Warning = 1, Info = 0 });
@@ -138,6 +150,57 @@ namespace DrawingAudit.Tests
                 SampleElementIds = new List<long> { 3001, 3002 }
             });
 
+            res.BuildingCodeChecks.Add(new BuildingCodeCheckRow
+            {
+                Article = "建技規 §33·§34",
+                Category = "垂直交通",
+                Title = "樓梯寬度、級高級深與平台",
+                Status = "PASS",
+                CheckedCount = 4,
+                FailCount = 0,
+                Threshold = "第3類 寬≥120／R≤18／T≥26 cm",
+                Summary = "查核 4 座樓梯，全數合格",
+                Detail = "含 ActualRunWidth 驗證"
+            });
+            res.BuildingCodeChecks.Add(new BuildingCodeCheckRow
+            {
+                Article = "建技規 §35",
+                Category = "垂直交通",
+                Title = "樓梯垂直淨高 (3D 射線)",
+                Status = "BLOCKER",
+                CheckedCount = 4,
+                FailCount = 1,
+                Threshold = "≥ 190 cm",
+                Summary = "1 座樓梯淨高不足 190 cm",
+                Detail = "Stair 7001 </script>",
+                SampleElementIds = new List<long> { 7001 }
+            });
+            res.BuildingCodeChecks.Add(new BuildingCodeCheckRow
+            {
+                Article = "建技規 §40~§42",
+                Category = "採光與通風",
+                Title = "居室自然採光有效面積",
+                Status = "WARNING",
+                CheckedCount = 12,
+                FailCount = 2,
+                Threshold = "一般 ≥ 12.5%",
+                Summary = "2 間居室有效採光不足",
+                Detail = "Room 8001, 8002",
+                SampleElementIds = new List<long> { 8001, 8002 }
+            });
+            res.BuildingCodeChecks.Add(new BuildingCodeCheckRow
+            {
+                Article = "建技規 §37",
+                Category = "衛生設備",
+                Title = "衛生設備基本配置數量",
+                Status = "MANUAL",
+                CheckedCount = 0,
+                FailCount = 0,
+                Threshold = "10 m²/人",
+                Summary = "模型未放置衛浴設備，待水電確認",
+                Detail = ""
+            });
+
             string tmpDir = Path.Combine(Path.GetTempPath(), "drawing-audit-test-" + Guid.NewGuid().ToString("N"));
             Directory.CreateDirectory(tmpDir);
             try
@@ -148,6 +211,7 @@ namespace DrawingAudit.Tests
                 string html = File.ReadAllText(htmlPath, Encoding.UTF8);
                 AssertTrue(!html.Contains("http://") && !html.Contains("https://"), "HTML must contain zero external URLs");
                 AssertTrue(html.Contains("<\\/script>"), "HTML embedded JSON must escape </script>");
+                AssertTrue(html.Contains("技術規則檢討") && html.Contains("建技規 §33"), "HTML missing Building Code review content");
                 Console.WriteLine("PASS_OFFLINE_HTML: " + htmlPath);
 
                 // 4. Test Native OOXML .xlsx Export + full ZIP/XML parse check
@@ -157,11 +221,13 @@ namespace DrawingAudit.Tests
 
                 int xmlEntries = 0;
                 bool hasSheet5 = false;
+                bool hasSheet6 = false;
                 using (ZipArchive zip = ZipFile.OpenRead(xlsxPath))
                 {
                     foreach (ZipArchiveEntry entry in zip.Entries)
                     {
                         if (entry.FullName == "xl/worksheets/sheet5.xml") hasSheet5 = true;
+                        if (entry.FullName == "xl/worksheets/sheet6.xml") hasSheet6 = true;
                         if (entry.FullName.EndsWith(".xml", StringComparison.OrdinalIgnoreCase) ||
                             entry.FullName.EndsWith(".rels", StringComparison.OrdinalIgnoreCase))
                         {
@@ -177,7 +243,8 @@ namespace DrawingAudit.Tests
                     }
                 }
                 AssertTrue(hasSheet5, "Missing xl/worksheets/sheet5.xml");
-                AssertTrue(xmlEntries >= 11, "Unexpectedly few XML entries: " + xmlEntries);
+                AssertTrue(hasSheet6, "Missing xl/worksheets/sheet6.xml (05_技術規則檢討)");
+                AssertTrue(xmlEntries >= 12, "Unexpectedly few XML entries: " + xmlEntries);
                 Console.WriteLine("PASS_NATIVE_XLSX: xmlEntries=" + xmlEntries);
             }
             finally

@@ -1,6 +1,6 @@
-# Mode A｜Revit 出圖前四層標準化 QA/QC 檢核手冊
+# Mode A｜Revit 出圖前五層標準化 QA/QC 與技術規則檢核手冊
 
-本手冊定義透過 `revit-mcp` 與內建離線引擎（`audit-engine.mjs`）執行 Revit 出圖前全模型與圖紙四層唯讀 QA/QC 之完整作業標準。相關建築製圖細部規則請併參 [02-drawing-standards.md](./02-drawing-standards.md)。
+本手冊定義透過 `revit-mcp` 與內建離線引擎（`audit-engine.mjs`）執行 Revit 出圖前全模型與圖紙五層唯讀 QA/QC 之完整作業標準。相關建築製圖細部規則與技術規則法規對照請併參 [02-drawing-standards.md](./02-drawing-standards.md) 與 [05-building-technical-regulations.md](./05-building-technical-regulations.md)。
 
 ---
 
@@ -14,6 +14,8 @@
 | `align_titleblocks_on_sheets` | `dryRun: true` | 嚴禁實際搬移圖框 |
 | `position_viewports_on_sheet` | `dryRun: true` | 嚴禁實際移動視埠 |
 | `check_smoke_exhaust_windows` | `colorize: false` | 嚴禁套用視圖顏色覆寫 |
+| `check_exterior_wall_openings` | `colorizeViolations: false` | 嚴禁套用視圖顏色覆寫 |
+| `analyze_floor_slopes` | **省略 `paramName`** | 嚴禁回寫參數至模型 |
 | `check_beam_clear_height` | `createMarkers: false`, `highlightInView: false` | **必須指定 `levels`**（每次 1~2 層），嚴禁省略掃全棟 |
 | `audit_drawing_issue` | `sheetNumberPrefix` 必帶連字號（如 `"AR1-"`、`"A2-"`） | 禁止只傳 `"AR1"`（會誤抓 `AR10~AR13` 造成重複或爆量） |
 
@@ -32,12 +34,12 @@
 
 **跨專案自訂建議（動手採樣前先探勘確認）**：
 1. 先跑 `get_titleblocks`、`get_view_templates`、`list_schedules`、`get_all_levels`，確認當前專案的實際圖框類型名稱、索引表名稱、樣板名稱與樓層清單。
-2. 將實測名稱填入專案設定檔的 `expectedTitleblockNames`、`indexScheduleNames`、`seriesRules.*.expectedTemplates`、`regulatoryThresholds.beamClearHeightLevels` 與 `smokeExhaustLevels`。
+2. 將實測名稱填入專案設定檔的 `expectedTitleblockNames`、`indexScheduleNames`、`seriesRules.*.expectedTemplates`、`regulatoryThresholds.beamClearHeightLevels`、`smokeExhaustLevels` 及 `buildingCodeConfig.occupancyProfile`。
 3. 如僅需抽檢單一圖號系列，執行 `audit-engine.mjs` 時可附加 `--prefix "^AR5-"` 等正規表達式覆寫。
 
 ---
 
-## 2. 標準四層採集作業流程（SOP）
+## 2. 標準五層採集作業流程（SOP）
 
 ### Step 1：建立當次檢核工作目錄
 於專案專屬工作目錄 `<runDir>` 下建立四個子資料夾（建議命名 `<Project>_<Stage>_<YYYYMMDD>`）：
@@ -46,17 +48,12 @@
 * `screenshots/`：存放視覺 QC 擷取圖片（檔名 `<SheetNumber>.png`）。
 * `report/`：存放引擎輸出的 `qa-report.html`、`qa-signoff.xlsx`、`qa-summary.md`、`qa-result.json`。
 
-### Step 2：依四層架構採集唯讀資料
+### Step 2：依五層架構採集唯讀資料
 
-#### Layer 1｜模型健康與法規預檢
+#### Layer 1｜模型健康狀態
 1. `get_project_info` → `raw/project_info.json`（檢查專案編號、地址、狀態是否仍為佔位文字，對應 `L1-PROJ-INFO`）。
 2. `get_linked_models` → `raw/linked_models.json`（檢查連結模型未載入 `L1-LINK-UNLOADED`、非零原點偏移 `L1-LINK-ORIGIN`）。
 3. `get_model_warnings(maxGroups: 100)` → `raw/model_warnings.json`（依規則檔關鍵字分級為 BLOCKER / WARNING / INFO，對應 `L1-REVIT-WARN`）。
-4. 法規選配（**全部維持唯讀且循序單一呼叫**）：
-   * 樓梯稽核：先 `query_elements(category: "Stairs")` 取得 ID，分批呼叫 `audit_stair_model` → `raw/reg_stair_audit_<batch>.json`；再對代表梯或異常梯執行 `check_stair_headroom(headroomLimitCm: 190)` → `raw/reg_stair_headroom.json`（`L1-REG-STAIR-RISER` / `TREAD` / `HEADROOM`）。
-   * 梁下淨高：`check_beam_clear_height(requiredClearHeightMm: 2100, levels: ["B2FL", "1FL"], includeLinks: true, includeCeilings: true, createMarkers: false, highlightInView: false)` → `raw/reg_beam_clear_height.json`（`L1-REG-BEAM-CLEAR`）。
-   * 走廊淨寬：`analyze_corridor_width(minWidth: 1200)` → `raw/reg_corridor_width.json`（`L1-REG-CORRIDOR`）。
-   * 排煙窗面積：對居室樓層逐層呼叫 `check_smoke_exhaust_windows(levelName: "<樓層>", colorize: false)` → `raw/reg_smoke_windows_<level>.json`（`L1-REG-SMOKE`）。
 
 #### Layer 2｜圖表與元件資料對帳
 1. 呼叫 `list_legend_views`、`list_schedules` 確認當前專案之門／窗圖例 ID 與門／窗明細表 ID。
@@ -76,6 +73,19 @@
 3. `read_schedule` 讀取圖說索引表（依專案名稱） → `raw/index_schedule.json`（雙向比對漏列 `L4-INDEX-MISSING-SHEET`、廢棄圖號 `L4-DEPRECATED-SHEET`、幽靈索引 `L4-INDEX-GHOST`、圖名不一致 `L4-INDEX-NAME-DIFF`）。
 4. 依圖號前綴分批呼叫 `audit_drawing_issue(checkViewportOverlap: true, sheetNumberPrefix: "<前綴>-")` → `raw/drawing_issue_<prefix>.json`（檢核空圖紙 `L4-EMPTY-SHEET`、視埠重疊 `L4-VIEWPORT-OVERLAP`、比例與視埠數上限 `L3-SCALE-*` / `L3-VP-COUNT-*`）。
 5. 若規則檔已設定 `expectedTitleblockNames` 或需檢查圖框基準點，呼叫 `align_titleblocks_on_sheets(dryRun: true, anchor: "top-left", referenceSheetNumber: "<基準圖號>", targetSheetNumbers: [...])` → `raw/titleblock_alignment.json`（檢核圖框類型 `L4-TITLEBLOCK-TYPE` 與基準點偏移 `L4-TITLEBLOCK-SHIFT`）。
+
+#### Layer 5｜台灣建築技術規則檢討（`L5_建築技術規則檢討`，詳見 [05-building-technical-regulations.md](./05-building-technical-regulations.md)）
+全部維持唯讀參數且**循序單一呼叫**：
+1. 樓梯稽核：先 `query_elements(category: "Stairs")` 取得 ID，分批呼叫 `audit_stair_model` → `raw/reg_stair_audit_<batch>.json`；再執行 `check_stair_headroom(headroomLimitCm: 190)` → `raw/reg_stair_headroom.json`（§33~§35）。
+2. 梁下淨高：`check_beam_clear_height(requiredClearHeightMm: 2100, levels: ["B2FL", "1FL"], includeLinks: true, includeCeilings: true, createMarkers: false, highlightInView: false)` → `raw/reg_beam_clear_height.json`（§62·§32）。
+3. 走廊淨寬：`analyze_corridor_width(minWidth: 1200)` → `raw/reg_corridor_width.json`（§92）。
+4. 排煙窗面積：對居室樓層逐層呼叫 `check_smoke_exhaust_windows(levelName: "<樓層>", colorize: false)` → `raw/reg_smoke_windows_<level>.json`（§100·§101）。
+5. 居室採光：`get_room_daylight_info` → `raw/reg_daylight.json`（§40~§42）。
+6. 外牆開口與防火間隔：`check_exterior_wall_openings(colorizeViolations: false)` → `raw/reg_exterior_openings.json`（§45·§110）。
+7. 無開口樓層判定：`check_floor_effective_openings` → `raw/reg_floor_openings.json`（消防 §4·§28③）。
+8. 衛生設備數量：`check_sanitary_fixture_requirements` → `raw/reg_sanitary.json`（§37）。
+9. 坡道與樓板坡度：`analyze_floor_slopes`（不傳 `paramName`） → `raw/reg_floor_slopes.json`（§167-1）。
+10. 另若產出居室淨高／停車空間盤點，存為 `raw/reg_room_heights.json`（§32）與 `raw/reg_parking.json`（§59~§62·§167-6）。
 
 ---
 
@@ -100,16 +110,17 @@ node "<SKILL_DIR>/scripts/audit-engine.mjs" \
 
 | 產出檔案 | 內容與用途 |
 |---|---|
-| **`qa-report.html`** | 100% 離線單檔互動式儀表板（零外部 CDN），支援圖號 / `ElementId` / 規則 ID 即時搜尋、嚴重度與層級篩選、點選複製 ID 回 Revit 選取、法規預檢面板與視覺截圖檢視 |
-| **`qa-signoff.xlsx`** | 零相依原生 OOXML 五工作表簽核追蹤簿：`00_總覽摘要`、`01_待修正清單_全表`（含負責人與簽核狀態欄）、`02_圖紙清單檢核`、`03_門窗表對帳`、`04_模型警告與法規` |
-| **`qa-summary.md`** | 文字版檢核結論與前 15 項 Blocker 摘要，適合直接貼入工務群組或會議紀錄 |
+| **`qa-report.html`** | 100% 離線單檔互動式儀表板（零外部 CDN），支援圖號 / `ElementId` / 規則 ID 即時搜尋、嚴重度與層級篩選、技術規則條文分頁、點選複製 ID 回 Revit 選取及視覺截圖檢視 |
+| **`qa-signoff.xlsx`** | 零相依原生 OOXML 六工作表簽核追蹤簿：`00_總覽摘要`、`01_待修正清單_全表`、`02_圖紙清單檢核`、`03_門窗表對帳`、`04_模型警告與法規`、`05_技術規則檢討` |
+| **`qa-summary.md`** | 文字版檢核結論、技術規則條文摘要與前 15 項 Blocker 摘要，適合直接貼入工務群組或會議紀錄 |
 | **`qa-result.json`** | 完整結構化檢核資料，供後續自動化修復腳本或跨版次比較使用 |
 
 ---
 
 ## 5. 引擎內建規則碼（Rule ID）總覽
 
-* **L1**：`L1-PROJ-INFO`、`L1-LINK-UNLOADED`、`L1-LINK-ORIGIN`、`L1-REVIT-WARN`、`L1-REG-STAIR`、`L1-REG-STAIR-RISER`、`L1-REG-STAIR-TREAD`、`L1-REG-STAIR-HEADROOM`、`L1-REG-BEAM-CLEAR`、`L1-REG-CORRIDOR`、`L1-REG-SMOKE`
+* **L1**：`L1-PROJ-INFO`、`L1-LINK-UNLOADED`、`L1-LINK-ORIGIN`、`L1-REVIT-WARN`
 * **L2**：`L2-DW-門`、`L2-DW-窗`、`L2-TAG-BLANK`、`L2-SCH-UNCLOSED`
 * **L3**：`L3-DIRTY-VT`、`L3-TEMPLATE-MISMATCH`、`L3-COL-TAG-NONZERO`、`L3-SCALE-<series>`、`L3-SCALE-ALLOW-<series>`、`L3-VP-COUNT-<series>`
 * **L4**：`L4-INDEX-MISSING-SHEET`、`L4-DEPRECATED-SHEET`、`L4-INDEX-GHOST`、`L4-INDEX-NAME-DIFF`、`L4-EMPTY-SHEET`、`L4-VIEWPORT-OVERLAP`、`L4-TITLEBLOCK-TYPE`、`L4-TITLEBLOCK-SHIFT`、`L4-BLANK-SHEETNAME`、`L4-NAMING-FORMAT`、`L4-TERM-MISMATCH`
+* **L5（建築技術規則檢討）**：`CODE-32-ROOM-HEIGHT`、`CODE-33-STAIR-WIDTH`、`CODE-33-STAIR-RISER`、`CODE-33-STAIR-TREAD`、`CODE-33-STAIR-RATIO`、`CODE-34-STAIR-RUN-RISE`、`CODE-35-STAIR-HEADROOM`、`CODE-36-RAILING-HEIGHT`、`CODE-37-SANITARY`、`CODE-38-GUARDRAIL-HEIGHT`、`CODE-41-DAYLIGHT`、`CODE-45-SILL-HEIGHT`、`CODE-45-BOUNDARY-DIST`、`CODE-110-FIRE-SETBACK`、`CODE-59-PARKING-COUNT`、`CODE-60-PARKING-SIZE`、`CODE-62-PARKING-CLEARANCE`、`CODE-167-ACCESSIBLE-PARKING`、`CODE-62-BEAM-CLEAR`、`CODE-92-CORRIDOR-WIDTH`、`CODE-95-STAIR-COUNT`、`CODE-101-SMOKE-ZONE`、`CODE-101-SMOKE-WINDOW`、`CODE-FIRE4-WINDOWLESS-FLOOR`、`CODE-167-DOOR-WIDTH`、`CODE-167-RAMP-SLOPE`、`CODE-167-RAMP-WIDTH`

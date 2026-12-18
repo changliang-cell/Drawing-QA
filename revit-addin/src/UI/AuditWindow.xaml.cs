@@ -74,10 +74,20 @@ namespace DrawingAudit.UI
             }
         }
 
+        public void SelectTab(int index)
+        {
+            if (MainTabControl != null && index >= 0 && index < MainTabControl.Items.Count)
+            {
+                MainTabControl.SelectedIndex = index;
+            }
+        }
+
         public void ClearOnDocumentClosed()
         {
             _currentResult = null;
             GridIssues.ItemsSource = null;
+            GridBuildingCode.ItemsSource = null;
+            GridCodeIssues.ItemsSource = null;
             GridSheets.ItemsSource = null;
             GridRegulatory.ItemsSource = null;
             GridWarnings.ItemsSource = null;
@@ -90,6 +100,9 @@ namespace DrawingAudit.UI
             KpiWarning.Text = "0";
             KpiInfo.Text = "0";
             KpiSheetsWarnings.Text = "- / -";
+            KpiCodeStatus.Text = "-";
+            KpiCodeSub.Text = "§32~§167 條文預檢";
+            TxtCodeOccupancyInfo.Text = "適用用途類組：待檢核";
             TxtProjectMeta.Text = "原模型文件已關閉 — 請於新模型中重新執行唯讀檢核";
             TxtStatus.Text = "已清除上一份模型的檢核結果。";
         }
@@ -133,6 +146,12 @@ namespace DrawingAudit.UI
             BtnRunAudit.IsEnabled = false;
             TxtStatus.Text = "正在執行四層唯讀檢核，請稍候...";
 
+            string occOverride = "";
+            if (CboOccupancy.SelectedItem is ComboBoxItem occItem && occItem.Tag is string tagStr)
+            {
+                occOverride = tagStr;
+            }
+
             AuditRunOptions opts = new AuditRunOptions
             {
                 RulesFilePath = selected.FilePath,
@@ -141,7 +160,10 @@ namespace DrawingAudit.UI
                 RunLayer2 = ChkL2.IsChecked == true,
                 RunLayer3 = ChkL3.IsChecked == true,
                 RunLayer4 = ChkL4.IsChecked == true,
-                RunStairHeadroomCheck = ChkStair3D.IsChecked == true
+                RunBuildingCodeReview = ChkBuildingCode.IsChecked == true,
+                Run3DRaycastChecks = Chk3DRaycast.IsChecked == true,
+                RunStairHeadroomCheck = Chk3DRaycast.IsChecked == true,
+                OccupancyOverride = occOverride
             };
 
             _eventHandler.Enqueue(new AuditPendingRequest
@@ -183,6 +205,13 @@ namespace DrawingAudit.UI
             KpiInfo.Text = res.Summary.InfoCount.ToString();
             KpiSheetsWarnings.Text = res.Summary.TargetSheetCount + " / " + res.Summary.TotalModelWarnings;
             KpiTotalSheets.Text = "全模型共 " + res.Summary.TotalSheetsInModel + " 張圖紙";
+            int codeTotal = res.BuildingCodeChecks.Count;
+            int codeFails = res.Summary.BuildingCodeBlockers + res.Summary.BuildingCodeWarnings;
+            KpiCodeStatus.Text = codeTotal > 0 ? (res.Summary.BuildingCodePassed + " 過 / " + codeFails + " 異") : "已略過";
+            KpiCodeSub.Text = codeTotal > 0
+                ? ("共 " + codeTotal + " 項・人工確認 " + res.Summary.BuildingCodeManual + " 項")
+                : "未啟用 L5 檢核";
+            TxtCodeOccupancyInfo.Text = "適用用途類組：" + (string.IsNullOrEmpty(res.Meta.OccupancyProfile) ? "依規則檔" : res.Meta.OccupancyProfile);
             TxtLinkedModels.Text = "連結模型：" + (string.IsNullOrEmpty(res.Meta.LinkedModelSummary) ? "無" : res.Meta.LinkedModelSummary);
 
             // Populate Layer filter dropdown
@@ -197,14 +226,16 @@ namespace DrawingAudit.UI
             CboLayerFilter.SelectionChanged += IssueFilterChanged;
 
             ApplyIssueFilter();
+            ApplyCodeFilter();
+            ApplyCodeIssueFilter(null);
             ApplySheetFilter();
             GridRegulatory.ItemsSource = res.Regulatory;
             GridWarnings.ItemsSource = res.ModelWarnings;
             GridModules.ItemsSource = res.Meta.ModuleStatus;
 
             TxtStatus.Text = string.Format(
-                "檢核完成（耗時 {0} ms）：目標圖紙 {1} 張，BLOCKER={2}，WARNING={3}，INFO={4}。",
-                res.Meta.ElapsedMs, res.Summary.TargetSheetCount, res.Summary.BlockerCount, res.Summary.WarningCount, res.Summary.InfoCount);
+                "檢核完成（耗時 {0} ms）：目標圖紙 {1} 張，技術規則 {2} 項，BLOCKER={3}，WARNING={4}，INFO={5}。",
+                res.Meta.ElapsedMs, res.Summary.TargetSheetCount, codeTotal, res.Summary.BlockerCount, res.Summary.WarningCount, res.Summary.InfoCount);
         }
 
         private void IssueFilterChanged(object sender, EventArgs e)
@@ -248,6 +279,117 @@ namespace DrawingAudit.UI
         private void SheetFilterChanged(object sender, EventArgs e)
         {
             ApplySheetFilter();
+        }
+
+        private void CodeFilterChanged(object sender, EventArgs e)
+        {
+            ApplyCodeFilter();
+        }
+
+        private void ApplyCodeFilter()
+        {
+            if (_currentResult == null) return;
+            string q = (TxtCodeSearch.Text ?? "").Trim();
+            string statusFilter = null;
+            if (CboCodeStatus.SelectedItem is ComboBoxItem cbi)
+            {
+                string val = cbi.Content as string;
+                if (val == "BLOCKER" || val == "WARNING" || val == "PASS" || val == "MANUAL" || val == "SKIPPED")
+                    statusFilter = val;
+            }
+
+            List<BuildingCodeCheckRow> filtered = _currentResult.BuildingCodeChecks.Where(c =>
+            {
+                if (!string.IsNullOrEmpty(statusFilter) && c.Status != statusFilter) return false;
+                if (!string.IsNullOrEmpty(q))
+                {
+                    bool hit = (c.Article ?? "").IndexOf(q, StringComparison.OrdinalIgnoreCase) >= 0
+                            || (c.Category ?? "").IndexOf(q, StringComparison.OrdinalIgnoreCase) >= 0
+                            || (c.Title ?? "").IndexOf(q, StringComparison.OrdinalIgnoreCase) >= 0
+                            || (c.Summary ?? "").IndexOf(q, StringComparison.OrdinalIgnoreCase) >= 0
+                            || (c.Detail ?? "").IndexOf(q, StringComparison.OrdinalIgnoreCase) >= 0;
+                    if (!hit) return false;
+                }
+                return true;
+            }).ToList();
+
+            GridBuildingCode.ItemsSource = filtered;
+        }
+
+        private void GridBuildingCode_SelectionChanged(object sender, SelectionChangedEventArgs e)
+        {
+            BuildingCodeCheckRow sel = GridBuildingCode.SelectedItem as BuildingCodeCheckRow;
+            ApplyCodeIssueFilter(sel);
+        }
+
+        private void ApplyCodeIssueFilter(BuildingCodeCheckRow selectedArticle)
+        {
+            if (_currentResult == null) return;
+            IEnumerable<AuditIssue> l5 = _currentResult.Issues.Where(i => i.Layer == "L5_建築技術規則檢討");
+            if (selectedArticle != null && !string.IsNullOrWhiteSpace(selectedArticle.Article))
+            {
+                List<string> tokens = ExtractArticleTokens(selectedArticle.Article);
+                if (tokens.Count > 0)
+                {
+                    List<AuditIssue> matched = l5.Where(i =>
+                        tokens.Any(t => (i.RuleId ?? "").IndexOf(t, StringComparison.OrdinalIgnoreCase) >= 0
+                                     || (i.Summary ?? "").IndexOf(t, StringComparison.OrdinalIgnoreCase) >= 0)).ToList();
+                    if (matched.Count > 0 || selectedArticle.FailCount == 0)
+                    {
+                        GridCodeIssues.ItemsSource = matched;
+                        TxtCodeIssuesTitle.Text = "所選條文異常明細（" + selectedArticle.Article + " " + selectedArticle.Title + "：" + matched.Count + " 筆；雙擊定位）";
+                        return;
+                    }
+                }
+            }
+            List<AuditIssue> allL5 = l5.ToList();
+            GridCodeIssues.ItemsSource = allL5;
+            TxtCodeIssuesTitle.Text = "L5 建築技術規則個別異常明細（共 " + allL5.Count + " 筆；雙擊定位元件）";
+        }
+
+        private static List<string> ExtractArticleTokens(string article)
+        {
+            List<string> list = new List<string>();
+            foreach (System.Text.RegularExpressions.Match m in System.Text.RegularExpressions.Regex.Matches(article ?? "", @"\d+"))
+            {
+                list.Add(m.Value);
+            }
+            return list;
+        }
+
+        private void LocateSelectedCodeSample()
+        {
+            BuildingCodeCheckRow row = GridBuildingCode.SelectedItem as BuildingCodeCheckRow;
+            if (row == null || row.SampleElementIds == null || row.SampleElementIds.Count == 0)
+            {
+                TxtStatus.Text = "選取條文無異常範例元素可定位（可點選下方異常明細列雙擊定位）。";
+                return;
+            }
+            _eventHandler.Enqueue(new AuditPendingRequest
+            {
+                Kind = AuditActionKind.SelectAndZoom,
+                ElementIds = row.SampleElementIds,
+                UiDispatcher = Dispatcher,
+                OnStatus = msg => TxtStatus.Text = msg
+            });
+        }
+
+        private void BtnLocateCodeSample_Click(object sender, RoutedEventArgs e) => LocateSelectedCodeSample();
+        private void GridBuildingCode_MouseDoubleClick(object sender, MouseButtonEventArgs e) => LocateSelectedCodeSample();
+
+        private void GridCodeIssues_MouseDoubleClick(object sender, MouseButtonEventArgs e)
+        {
+            AuditIssue issue = GridCodeIssues.SelectedItem as AuditIssue;
+            if (issue == null) return;
+            _eventHandler.Enqueue(new AuditPendingRequest
+            {
+                Kind = AuditActionKind.SelectAndZoom,
+                SheetId = issue.SheetId,
+                ViewId = issue.ViewId,
+                ElementIds = issue.AllElementIds ?? new List<long>(),
+                UiDispatcher = Dispatcher,
+                OnStatus = msg => TxtStatus.Text = msg
+            });
         }
 
         private void ApplySheetFilter()

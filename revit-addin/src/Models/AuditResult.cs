@@ -11,6 +11,9 @@ namespace DrawingAudit.Models
         public bool RunLayer2 { get; set; } = true;
         public bool RunLayer3 { get; set; } = true;
         public bool RunLayer4 { get; set; } = true;
+        public bool RunBuildingCodeReview { get; set; } = true;
+        public bool Run3DRaycastChecks { get; set; } = true;
+        public string OccupancyOverride { get; set; } = "";
         public bool RunStairHeadroomCheck { get; set; } = true;
     }
 
@@ -114,6 +117,44 @@ namespace DrawingAudit.Models
 
         [JsonProperty("detail")]
         public string Detail { get; set; } = "";
+    }
+
+    public class BuildingCodeCheckRow
+    {
+        [JsonProperty("article")]
+        public string Article { get; set; } = "";
+
+        [JsonProperty("category")]
+        public string Category { get; set; } = "";
+
+        [JsonProperty("title")]
+        public string Title { get; set; } = "";
+
+        [JsonProperty("status")]
+        public string Status { get; set; } = "PASS";
+
+        [JsonProperty("checkedCount")]
+        public int CheckedCount { get; set; }
+
+        [JsonProperty("failCount")]
+        public int FailCount { get; set; }
+
+        [JsonProperty("threshold")]
+        public string Threshold { get; set; } = "";
+
+        [JsonProperty("summary")]
+        public string Summary { get; set; } = "";
+
+        [JsonProperty("detail")]
+        public string Detail { get; set; } = "";
+
+        [JsonProperty("sampleElementIds")]
+        public List<long> SampleElementIds { get; set; } = new List<long>();
+
+        [JsonIgnore]
+        public string SampleIdsText => SampleElementIds != null && SampleElementIds.Count > 0
+            ? string.Join(", ", SampleElementIds)
+            : "";
     }
 
     public class ModelWarningRow
@@ -222,6 +263,9 @@ namespace DrawingAudit.Models
         [JsonProperty("linkedModelSummary")]
         public string LinkedModelSummary { get; set; } = "";
 
+        [JsonProperty("occupancyProfile")]
+        public string OccupancyProfile { get; set; } = "";
+
         [JsonProperty("moduleStatus")]
         public List<ModuleStatusRow> ModuleStatus { get; set; } = new List<ModuleStatusRow>();
     }
@@ -255,6 +299,18 @@ namespace DrawingAudit.Models
         [JsonProperty("regulatoryFailures")]
         public int RegulatoryFailures { get; set; }
 
+        [JsonProperty("buildingCodePassed")]
+        public int BuildingCodePassed { get; set; }
+
+        [JsonProperty("buildingCodeWarnings")]
+        public int BuildingCodeWarnings { get; set; }
+
+        [JsonProperty("buildingCodeBlockers")]
+        public int BuildingCodeBlockers { get; set; }
+
+        [JsonProperty("buildingCodeManual")]
+        public int BuildingCodeManual { get; set; }
+
         [JsonProperty("readinessScore")]
         public int ReadinessScore { get; set; }
     }
@@ -284,6 +340,9 @@ namespace DrawingAudit.Models
 
         [JsonProperty("regulatory")]
         public List<RegulatoryRow> Regulatory { get; set; } = new List<RegulatoryRow>();
+
+        [JsonProperty("buildingCodeChecks")]
+        public List<BuildingCodeCheckRow> BuildingCodeChecks { get; set; } = new List<BuildingCodeCheckRow>();
 
         [JsonProperty("doorWindowRows")]
         public List<DoorWindowAuditRow> DoorWindowRows { get; set; } = new List<DoorWindowAuditRow>();

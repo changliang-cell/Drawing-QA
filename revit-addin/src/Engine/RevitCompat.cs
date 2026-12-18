@@ -32,5 +32,15 @@ namespace DrawingAudit.Engine
         {
             return UnitUtils.ConvertFromInternalUnits(feet, UnitTypeId.Millimeters);
         }
+
+        public static double FeetToMeters(double feet)
+        {
+            return UnitUtils.ConvertFromInternalUnits(feet, UnitTypeId.Meters);
+        }
+
+        public static double SqFeetToSqMeters(double sqFeet)
+        {
+            return UnitUtils.ConvertFromInternalUnits(sqFeet, UnitTypeId.SquareMeters);
+        }
     }
 }

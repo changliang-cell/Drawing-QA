@@ -70,6 +70,48 @@ fs.writeFileSync(path.join(rawDir, 'reg_beam_clear_height.json'), JSON.stringify
   FailedBeams: [{ BeamId: 5001, ClearHeightMm: 1950, Passed: false }],
 }));
 
+fs.writeFileSync(path.join(rawDir, 'reg_stair_audit_1.json'), JSON.stringify({
+  Stairs: [
+    { StairId: 6001, Name: '一般安全梯A', RiserHeightMm: 195, TreadDepthMm: 260, NominalMinRunWidthMm: 1200 },
+  ],
+}));
+
+fs.writeFileSync(path.join(rawDir, 'reg_corridor_width.json'), JSON.stringify({
+  Corridors: [
+    { RoomId: 6101, RoomName: '2FL 辦公走廊', MinWidthMm: 1120, Passed: false },
+  ],
+}));
+
+fs.writeFileSync(path.join(rawDir, 'reg_smoke_windows_1FL.json'), JSON.stringify({
+  LevelName: '1FL',
+  LevelSummary: { RoomsChecked: 1, RoomsFailed: 1 },
+  Rooms: [
+    { RoomId: 6201, RoomNumber: '101', RoomName: '大廳', RoomArea: 80, Summary: { IsCompliant: false, TotalEffectiveArea: 1.1, RequiredArea: 1.6 } },
+  ],
+}));
+
+fs.writeFileSync(path.join(rawDir, 'reg_daylight.json'), JSON.stringify({
+  Rooms: [
+    { RoomId: 6301, RoomName: '辦公室A', AreaSqm: 40, Openings: [{ WidthCm: 200, HeightCm: 150, SillCm: 90, IsExterior: true }] },
+  ],
+}));
+
+fs.writeFileSync(path.join(rawDir, 'reg_exterior_openings.json'), JSON.stringify({
+  summary: { totalOpenings: 5, violations: 1 },
+  Violations: [{ OpeningId: 6401, Status: 'FAIL' }],
+}));
+
+fs.writeFileSync(path.join(rawDir, 'reg_floor_openings.json'), JSON.stringify({
+  Levels: [{ LevelName: 'B1FL', IsWindowlessFloor: true, EffectiveAreaSqm: 20, RequiredAreaSqm: 45 }],
+}));
+
+fs.writeFileSync(path.join(rawDir, 'reg_sanitary.json'), JSON.stringify({
+  TotalFixtures: 4,
+  IsCompliant: false,
+  ShortageCount: 1,
+  Summary: '大便器實設 2 座，估算至少應設 3 座',
+}));
+
 execFileSync(process.execPath, [
   path.join(__dirname, 'audit-engine.mjs'),
   '--input', rawDir,
@@ -83,11 +125,14 @@ assert.equal(res.summary.targetSheetCount, 3, 'Should audit 3 AR sheets');
 assert.ok(res.summary.blockerCount >= 5, `Expected >=5 blockers, got ${res.summary.blockerCount}`);
 assert.ok(res.issues.some((i) => i.ruleId === 'L4-EMPTY-SHEET'), 'Should detect empty sheet AR9-01');
 assert.ok(res.issues.some((i) => i.ruleId === 'L3-SCALE-AR5_stair_plan'), 'Should detect wrong scale 1:100 on AR5-01A');
+assert.ok(Array.isArray(res.buildingCodeChecks) && res.buildingCodeChecks.length >= 7, 'Should include >=7 L5 Building Code checks');
+assert.ok(res.issues.some((i) => i.layer === 'L5_建築技術規則檢討'), 'Should emit issues in L5_建築技術規則檢討 layer');
 
 // Assertions on HTML (offline, no external CDN, escaped </script>)
 const html = fs.readFileSync(path.join(outDir, 'qa-report.html'), 'utf8');
 assert.ok(!html.includes('https://') && !html.includes('http://'), 'HTML must be 100% offline with zero CDN links');
 assert.ok(html.includes('<\\/script>'), 'Embedded JSON must escape </script>');
+assert.ok(html.includes('技術規則檢討'), 'HTML must include 技術規則檢討 tab');
 
 // Assertions on XLSX ZIP & XML validity
 const xlsxPath = path.join(outDir, 'qa-signoff.xlsx');
@@ -128,6 +173,7 @@ function inspectZipEntriesNode(buf) {
     pos += 46 + nameLen + extraLen + commentLen;
   }
   assert.ok(names.includes('xl/worksheets/sheet5.xml'), 'Missing sheet5.xml');
+  assert.ok(names.includes('xl/worksheets/sheet6.xml'), 'Missing sheet6.xml (05_技術規則檢討)');
   return names;
 }
 
@@ -139,6 +185,7 @@ Add-Type -AssemblyName System.IO.Compression.FileSystem
 $zip = [System.IO.Compression.ZipFile]::OpenRead('${xlsxPath.replace(/'/g, "''")}')
 $names = $zip.Entries | ForEach-Object { $_.FullName }
 if ($names -notcontains 'xl/worksheets/sheet5.xml') { throw 'Missing sheet5.xml' }
+if ($names -notcontains 'xl/worksheets/sheet6.xml') { throw 'Missing sheet6.xml' }
 foreach ($e in $zip.Entries) {
   if ($e.FullName -match '\\.(xml|rels)$') {
     $sr = New-Object System.IO.StreamReader($e.Open(), [System.Text.Encoding]::UTF8)

@@ -20,14 +20,14 @@ description: >-
 
 | 核對模式 | 必讀參考手冊 | 對應規則範本／引擎 |
 |---|---|---|
-| **Mode A｜Revit 出圖前四層 QA/QC** | [01-revit-pre-issue-qa.md](./references/01-revit-pre-issue-qa.md)<br>[02-drawing-standards.md](./references/02-drawing-standards.md) | [tw-ar-dd.preset.json](./rules/tw-ar-dd.preset.json)（細設 `AR`）<br>[tw-permit-a.preset.json](./rules/tw-permit-a.preset.json)（建照 `A`）<br>[project-profile.template.json](./rules/project-profile.template.json)（空白新案）<br>[audit-engine.mjs](./scripts/audit-engine.mjs) |
+| **Mode A｜Revit 出圖前五層 QA/QC + 技術規則** | [01-revit-pre-issue-qa.md](./references/01-revit-pre-issue-qa.md)<br>[02-drawing-standards.md](./references/02-drawing-standards.md)<br>[05-building-technical-regulations.md](./references/05-building-technical-regulations.md) | [tw-ar-dd.preset.json](./rules/tw-ar-dd.preset.json)（細設 `AR`）<br>[tw-permit-a.preset.json](./rules/tw-permit-a.preset.json)（建照 `A`）<br>[project-profile.template.json](./rules/project-profile.template.json)（空白新案）<br>[audit-engine.mjs](./scripts/audit-engine.mjs) |
 | **Mode B｜CAD (DWG) vs Revit 結構圖模比對** | [03-cad-revit-structural-audit.md](./references/03-cad-revit-structural-audit.md) | [structural-cad-audit.template.json](./rules/structural-cad-audit.template.json) |
 | **Mode C｜無 MCP 通用審圖（PDF / CAD / Excel / 人工）** | [04-universal-drawing-checklist.md](./references/04-universal-drawing-checklist.md) | 通用六維度檢核表與對話提示詞範本 |
 
 ### 內附零相依 Node.js 工具（位於 `./scripts/`）
-* [audit-engine.mjs](./scripts/audit-engine.mjs)：四層 QA/QC 主檢核引擎（僅用 Node 內建模組）。
+* [audit-engine.mjs](./scripts/audit-engine.mjs)：五層 QA/QC 與技術規則主檢核引擎（僅用 Node 內建模組）。
 * [html-reporter.mjs](./scripts/html-reporter.mjs)：產出 100% 離線單檔互動儀表板 `qa-report.html`。
-* [xlsx-writer.mjs](./scripts/xlsx-writer.mjs)：產出 5 工作表 OOXML `.xlsx` 簽核追蹤表 `qa-signoff.xlsx`。
+* [xlsx-writer.mjs](./scripts/xlsx-writer.mjs)：產出 6 工作表 OOXML `.xlsx` 簽核追蹤表 `qa-signoff.xlsx`（含 `05_技術規則檢討`）。
 * [validate-rules.mjs](./scripts/validate-rules.mjs)：規則 JSON 語法、必要欄位與正規表達式驗證器。
 * [verify-audit.mjs](./scripts/verify-audit.mjs)：引擎端到端合成測試與 HTML / `.xlsx` XML 完整性驗證。
 

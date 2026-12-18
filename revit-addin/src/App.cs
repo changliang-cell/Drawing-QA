@@ -38,12 +38,25 @@ namespace DrawingAudit
                 assemblyPath,
                 "DrawingAudit.Commands.OpenAuditWindowCommand")
             {
-                ToolTip = "開啟跨電腦通用四層出圖前 QA/QC 唯讀檢核儀表板（免 AI／免 MCP／零模型修改）",
-                LongDescription = "支援台灣細設(AR)/建照(A)及自訂 JSON 規則，自動查核模型健康、樓梯法規、門窗表、視圖樣板與圖紙重疊，並可一鍵定位元件與匯出離線 HTML / Excel 簽核表。",
+                ToolTip = "開啟跨電腦通用五層出圖前 QA/QC 唯讀檢核儀表板（免 AI／免 MCP／零模型修改）",
+                LongDescription = "支援台灣細設(AR)/建照(A)及自訂 JSON 規則，自動查核模型健康、台灣建築技術規則、門窗表、視圖樣板與圖紙重疊，並可一鍵定位元件與匯出離線 HTML / Excel 簽核表。",
                 LargeImage = IconFactory.CreateAuditIcon(32),
                 Image = IconFactory.CreateAuditIcon(16)
             };
             panel.AddItem(auditBtnData);
+
+            PushButtonData codeBtnData = new PushButtonData(
+                "DrawingAudit_OpenBuildingCode",
+                "技術規則\n法規檢討",
+                assemblyPath,
+                "DrawingAudit.Commands.OpenBuildingCodeCommand")
+            {
+                ToolTip = "直接開啟「台灣建築技術規則檢討」分頁（§32~§167 唯讀檢核、一鍵定位元件與匯出簽核表）",
+                LongDescription = "依建築用途類組自動檢討居室淨高(§32)、樓梯尺度與淨高(§33-36)、衛生設備(§37)、欄杆(§38)、採光(§40-42)、外牆開口與防火間隔(§45/§110)、停車空間(§59-62)、梁下淨高、走廊與直通梯(§92/§95)、排煙(§100-101)及無障礙門坡道(§167)。",
+                LargeImage = IconFactory.CreateBuildingCodeIcon(32),
+                Image = IconFactory.CreateBuildingCodeIcon(16)
+            };
+            panel.AddItem(codeBtnData);
 
             PushButtonData rulesBtnData = new PushButtonData(
                 "DrawingAudit_OpenRules",

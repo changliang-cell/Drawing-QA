@@ -97,7 +97,7 @@ namespace DrawingAudit.Engine
             string s = Convert.ToString(val, CultureInfo.InvariantCulture)?.Trim().ToUpperInvariant() ?? "";
             if (s == "BLOCKER" || s == "FAIL" || s == "禁止出圖") return 2;
             if (s == "WARNING" || s == "WARN" || s == "需複核") return 3;
-            if (s == "INFO") return 4;
+            if (s == "INFO" || s == "MANUAL" || s == "待確認") return 4;
             if (s == "PASS" || s == "OK" || s == "可出圖") return 5;
             return 0;
         }
@@ -139,7 +139,9 @@ namespace DrawingAudit.Engine
                 new object[] { "BLOCKER 總數", summary.BlockerCount, "須全數排除才能發圖" },
                 new object[] { "WARNING 總數", summary.WarningCount, "須人工複核簽認" },
                 new object[] { "INFO 總數", summary.InfoCount, "建議改善項目" },
-                new object[] { "Revit 模型警告總數", summary.TotalModelWarnings, "共 " + summary.ModelWarningGroups + " 個警告群組" }
+                new object[] { "Revit 模型警告總數", summary.TotalModelWarnings, "共 " + summary.ModelWarningGroups + " 個警告群組" },
+                new object[] { "建築技術規則用途類組", string.IsNullOrEmpty(meta.OccupancyProfile) ? "依規則檔預設" : meta.OccupancyProfile, "台灣建築技術規則建築設計施工編" },
+                new object[] { "技術規則檢討 (L5)", "通過 " + summary.BuildingCodePassed + " / 警告 " + summary.BuildingCodeWarnings + " / 禁止 " + summary.BuildingCodeBlockers + " / 人工 " + summary.BuildingCodeManual, "詳見 05_技術規則檢討 工作表" }
             };
             foreach (LayerStatRow l in result.LayerStats)
             {
@@ -147,7 +149,7 @@ namespace DrawingAudit.Engine
                 {
                     l.Label,
                     "B:" + l.Blocker + " / W:" + l.Warning + " / I:" + l.Info,
-                    "四層分類統計"
+                    "五層分類統計"
                 });
             }
 
@@ -315,7 +317,54 @@ namespace DrawingAudit.Engine
                 Rows = healthRows
             };
 
-            return new List<SheetSpec> { sheet0, sheet1, sheet2, sheet3, sheet4 };
+            // 05_技術規則檢討
+            List<object[]> codeRows = new List<object[]>();
+            if (result.BuildingCodeChecks != null)
+            {
+                foreach (BuildingCodeCheckRow c in result.BuildingCodeChecks)
+                {
+                    string det = c.Detail ?? "";
+                    if (!string.IsNullOrEmpty(c.SampleIdsText))
+                    {
+                        det = string.IsNullOrEmpty(det) ? ("ID: " + c.SampleIdsText) : (det + " (ID: " + c.SampleIdsText + ")");
+                    }
+                    codeRows.Add(new object[]
+                    {
+                        c.Status,
+                        c.Article,
+                        c.Category,
+                        c.Title,
+                        c.CheckedCount,
+                        c.FailCount,
+                        c.Threshold,
+                        c.Summary,
+                        det,
+                        c.Status == "PASS" ? "符合" : (c.Status == "MANUAL" ? "待設計端補齊/確認" : "待修正複核")
+                    });
+                }
+            }
+
+            SheetSpec sheet5 = new SheetSpec
+            {
+                Name = "05_技術規則檢討",
+                RowSeverityColIndex = 0,
+                Columns = new List<ColumnSpec>
+                {
+                    new ColumnSpec("狀態", 12),
+                    new ColumnSpec("法規條文", 18),
+                    new ColumnSpec("檢討類別", 16),
+                    new ColumnSpec("檢討項目", 26),
+                    new ColumnSpec("檢核數", 10),
+                    new ColumnSpec("異常數", 10),
+                    new ColumnSpec("法定基準門檻", 34),
+                    new ColumnSpec("實測摘要", 38),
+                    new ColumnSpec("明細與範例 ElementId", 48),
+                    new ColumnSpec("設計確認 / 簽核備註", 20)
+                },
+                Rows = codeRows
+            };
+
+            return new List<SheetSpec> { sheet0, sheet1, sheet2, sheet3, sheet4, sheet5 };
         }
 
         private static void WriteWorkbook(string filePath, List<SheetSpec> sheets)

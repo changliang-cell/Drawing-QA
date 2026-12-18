@@ -15,7 +15,7 @@ namespace DrawingAudit.Commands
         private static AuditExternalEventHandler _handler;
         private static ExternalEvent _externalEvent;
 
-        public static void ShowOrActivate()
+        public static void ShowOrActivate(int initialTabIndex = 0)
         {
             if (_window != null && _window.IsLoaded)
             {
@@ -23,6 +23,7 @@ namespace DrawingAudit.Commands
                 {
                     _window.WindowState = System.Windows.WindowState.Normal;
                 }
+                _window.SelectTab(initialTabIndex);
                 _window.Activate();
                 return;
             }
@@ -41,6 +42,7 @@ namespace DrawingAudit.Commands
                 new WindowInteropHelper(_window).Owner = revitHwnd;
             }
             _window.Closed += (s, e) => { _window = null; };
+            _window.SelectTab(initialTabIndex);
             _window.Show();
         }
 
@@ -81,7 +83,17 @@ namespace DrawingAudit.Commands
     {
         public Result Execute(ExternalCommandData commandData, ref string message, ElementSet elements)
         {
-            AuditWindowManager.ShowOrActivate();
+            AuditWindowManager.ShowOrActivate(0);
+            return Result.Succeeded;
+        }
+    }
+
+    [Transaction(TransactionMode.ReadOnly)]
+    public class OpenBuildingCodeCommand : IExternalCommand
+    {
+        public Result Execute(ExternalCommandData commandData, ref string message, ElementSet elements)
+        {
+            AuditWindowManager.ShowOrActivate(1);
             return Result.Succeeded;
         }
     }

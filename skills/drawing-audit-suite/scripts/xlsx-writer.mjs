@@ -142,7 +142,7 @@ function resolveSeverityStyle(val) {
   const s = String(val || '').trim().toUpperCase();
   if (s === 'BLOCKER' || s === 'FAIL' || s === '禁止出圖') return 2;
   if (s === 'WARNING' || s === 'WARN' || s === '需複核') return 3;
-  if (s === 'INFO') return 4;
+  if (s === 'INFO' || s === 'MANUAL' || s === '待確認') return 4;
   if (s === 'PASS' || s === 'OK' || s === '可出圖') return 5;
   return 0;
 }
