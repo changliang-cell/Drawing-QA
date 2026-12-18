@@ -1,0 +1,94 @@
+{
+  "schemaVersion": "1.0",
+  "profileName": "CAD-vs-Revit-結構圖模比對標準範本",
+  "_guide": "依專案實際 DWG 圖層命名與樓層分棟切片修改本設定檔。執行前建議先對 DWG 做全圖層實體統計，確認文字標註層（如 ST-TG）是否混畫幾何梁線。",
+  "cadLayerPatterns": {
+    "steelBeams": "^(ST-LBB|ST-LGG|ST-TR)$|.*-S-BEAM",
+    "steelBeamSupplementalTextLayersWithGeometryCheck": "^(ST-TG|ST-TB)$",
+    "rcBeams": "^(LB|LG|WB|WG|FB|FG)\\d*|\\d+F\\$B-",
+    "beamLabels": "^(TB|TG|ST-TB|ST-TG|T)$",
+    "columns": "^(LC|A-COL|S-COL|C-)",
+    "callouts": "^(T|T35|T40|G-ANNO-TEXT|A-STATXT|DIM|A-修改|修改|梁增築|REV|0)$",
+    "revClouds": "^(梁增築|樑增築|A-修改|修改|REV|CLOUD|\\d{6,7})"
+  },
+  "alignment": {
+    "maxResidualMm": 2.0,
+    "abortResidualMm": 5.0,
+    "flattenNestedInserts": true,
+    "handleMirroredNormals": true
+  },
+  "beamMatching": {
+    "minSegmentLengthMm": 350.0,
+    "alignPerpTolMm": 45.0,
+    "angleTolDeg": 3.0,
+    "arcAngleTolDeg": 15.0,
+    "arcMidDistTolMm": 500.0,
+    "endpointSlackMm": 250.0,
+    "coverThreshold": 0.65,
+    "movedMaxPerpMm": 1800.0,
+    "movedAngleTolDeg": 2.5,
+    "movedMinOverlapRatio": 0.5,
+    "rcWidthTolCm": 1.5,
+    "foundationBeamPrefixPattern": "^F[BGbg]",
+    "foundationMinDepthCm": 150.0,
+    "stubMaxLengthMm": 750.0,
+    "doubleBeamKeywords": [
+      "上、下",
+      "上,下"
+    ]
+  },
+  "columnMatching": {
+    "centerTolMm": 20.0,
+    "sizeTolCm": 1.5,
+    "separateHangerRods": true,
+    "separateCoLocatedColumns": true
+  },
+  "modelQaChecks": {
+    "requireZeroUnexpectedUnassigned": true,
+    "checkCrossBuildingBeams": true,
+    "highZOffsetThresholdCm": 300.0,
+    "misleveledBeamThresholdMm": 800.0,
+    "checkZeroHeightColumns": true,
+    "checkSameLevelOffsetColumns": true
+  },
+  "falsePositiveRules": [
+    {
+      "code": "FP-CAD-NO-COL-LAYER",
+      "description": "特定屋頂層或桁架層 CAD 平面未繪製結構柱圖層框，導致 Revit 多餘柱計數"
+    },
+    {
+      "code": "FP-TRUSS-FAMILY-NAMING",
+      "description": "CAD 標示桁架總編號 (如 TR1~TR8)，而 Revit 使用上弦/下弦個別斷面家族命名"
+    },
+    {
+      "code": "FP-DOUBLE-LINE-WALL-BEAM",
+      "description": "CAD 雙線表達寬度較大之連續壁/牆梁邊界，與 Revit 中心線單梁產生半寬偏移及對側假性漏繪"
+    },
+    {
+      "code": "FP-DETAIL-CALLOUT-BOX",
+      "description": "CAD 同張圖紙內局部詳圖放大框包含重複幾何線段與虛擬柱框"
+    },
+    {
+      "code": "FP-HEURISTIC-TEXT-PROXIMITY",
+      "description": "緊鄰兩支不同型號之梁因文字距離較近造成自動化標號歸屬誤判，須以實際 ElementId TypeName 覆核"
+    },
+    {
+      "code": "FP-COLUMN-WALL-STUB",
+      "description": "柱心或牆心交界 <= 550mm 之收頭短接線段"
+    }
+  ],
+  "slices": [
+    {
+      "floorKey": "1F",
+      "building": "All",
+      "dwgFile": "S-1F.dwg",
+      "titleMatch": "一層結構平面圖",
+      "revitClipBoxMm": {
+        "minX": 0,
+        "maxX": 200000,
+        "minY": 0,
+        "maxY": 150000
+      }
+    }
+  ]
+}

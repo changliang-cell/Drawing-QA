@@ -1,0 +1,22 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <PropertyGroup>
+    <OutputType>Exe</OutputType>
+    <TargetFramework>net8.0</TargetFramework>
+    <ImplicitUsings>disable</ImplicitUsings>
+    <Nullable>disable</Nullable>
+    <LangVersion>latest</LangVersion>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <PackageReference Include="Newtonsoft.Json" Version="13.0.3" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <Compile Include="..\..\src\Models\AuditRules.cs" Link="Models\AuditRules.cs" />
+    <Compile Include="..\..\src\Models\AuditResult.cs" Link="Models\AuditResult.cs" />
+    <Compile Include="..\..\src\Engine\NativeXlsxExporter.cs" Link="Engine\NativeXlsxExporter.cs" />
+    <Compile Include="..\..\src\Engine\OfflineHtmlExporter.cs" Link="Engine\OfflineHtmlExporter.cs" />
+  </ItemGroup>
+
+</Project>

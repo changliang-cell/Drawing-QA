@@ -1,0 +1,5 @@
+{
+  "name": "drawing-audit-rules",
+  "version": "1.0.0",
+  "description": "跨電腦可移植建築與結構圖面核對規則套件（涵蓋 Revit 出圖前四層 QA/QC、CAD vs Revit 結構圖模比對、無 MCP 通用審圖規範與零相依報表引擎）"
+}

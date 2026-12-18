@@ -1,0 +1,192 @@
+{
+  "profileName": "TW-Permit-A-台灣建造執照圖預設檢核範本",
+  "_guide": "台灣建造執照圖 (A1~A10 系列) 預設規則；專案專用之圖框名稱、棟別用詞衝突與樓層清單預設留空，請於執行前依目標模型實際參數補填。",
+  "_exampleTitleblockNames": [
+    "事務所標準_A1 metric"
+  ],
+  "sheetPrefixPattern": "^A([1-9]|10)(-|$)",
+  "deprecatedSheetPattern": "^A\\d+-x",
+  "defaultPlanSeries": "A2",
+  "stairSeries": "A5",
+  "columnLayoutSeries": "A1",
+  "indexScheduleNames": [
+    "建造執照圖號及索引表",
+    "執照圖說索引表",
+    "圖說索引表"
+  ],
+  "scheduleSeriesDefaults": {
+    "房間明細表": "A1",
+    "粉刷材料表": "A1"
+  },
+  "scheduleSheetDefaults": {
+    "房間明細表": "",
+    "粉刷材料表": ""
+  },
+  "expectedTitleblockNames": [],
+  "projectInfoPlaceholders": [
+    "在此輸入地址",
+    "專案編號",
+    "專案狀態",
+    "Enter address here",
+    "Project Number",
+    "Project Status"
+  ],
+  "requiredProjectInfoFields": [
+    "ProjectName",
+    "ClientName",
+    "ProjectNumber",
+    "Address",
+    "ProjectStatus"
+  ],
+  "warningSeverityRules": {
+    "BLOCKER": [
+      "同一個位置有相同的實體",
+      "不在正確的涵蓋範圍中",
+      "冗餘的房間",
+      "冗餘的區域",
+      "重複的 \"類型標記\"",
+      "亮顯的樓層重疊",
+      "插入物件與接合的牆衝突",
+      "樓梯頂部端點超過或無法達到",
+      "實際豎板高度大於",
+      "扶手完全放置於主體外部"
+    ],
+    "WARNING": [
+      "亮顯的牆重疊",
+      "牆與房間分隔線重疊",
+      "房間分隔線重疊",
+      "重複的 \"標記\"",
+      "重複的 \"編號\"",
+      "亮顯的牆要貼附至亮顯的目標上",
+      "實際梯段寬度小於",
+      "扶手是不連續的",
+      "亮顯的線重疊",
+      "不會自動接合"
+    ],
+    "INFO": [
+      "稍微偏離軸",
+      "輕微變形",
+      "超出長度填滿的間距太小",
+      "已接合但沒有相交",
+      "網格幾何圖形"
+    ]
+  },
+  "seriesRules": {
+    "A2_floor_plan": {
+      "sheetPattern": "^A2-",
+      "viewType": "FloorPlan",
+      "expectedTemplates": [
+        "執照平面圖 1/200-300",
+        "執照平面圖 1/200-300 w section Mark",
+        "執照平面圖 1/200 (筏基)",
+        "執照平面圖 1/300(全區配置)",
+        "執照平面圖1/300"
+      ]
+    },
+    "A3_elevation": {
+      "sheetPattern": "^A3-",
+      "viewType": "Elevation",
+      "expectedTemplates": [
+        "執照圖立面 1/200"
+      ]
+    },
+    "A4_section": {
+      "sheetPattern": "^A4-",
+      "viewType": "Section",
+      "expectedTemplates": [
+        "執照剖面圖1/200-300"
+      ]
+    },
+    "A5_stair_plan": {
+      "sheetPattern": "^A5-",
+      "viewType": "FloorPlan",
+      "expectedTemplates": [
+        "樓梯平面圖 1/50",
+        "細設樓梯平面圖 1/50"
+      ],
+      "expectedScale": 50
+    },
+    "A5_stair_section": {
+      "sheetPattern": "^A5-",
+      "viewType": "Section",
+      "expectedTemplates": [
+        "樓梯剖面圖",
+        "細設樓梯剖面"
+      ],
+      "expectedScale": 50
+    },
+    "A6_door_window_legend": {
+      "sheetPattern": "^A6-",
+      "viewType": "Legend",
+      "expectedScale": 50
+    },
+    "A8_ceiling": {
+      "sheetPattern": "^A8-",
+      "viewType": "CeilingPlan",
+      "expectedTemplates": [
+        "執照天花平面圖 1/200"
+      ]
+    }
+  },
+  "dirtyViewTemplatePatterns": [
+    "(?i)test",
+    "(?i)setion",
+    "(?i)copy"
+  ],
+  "namingRules": {
+    "punctuationSpacePattern": "[，、；：]\\s+",
+    "doubleSpacePattern": "  +",
+    "buildingTermMismatches": [],
+    "multiFloorSeparatorPattern": "[、~～-]"
+  },
+  "doorWindowAuditConfig": {
+    "door": {
+      "legendNamesPattern": "^門表",
+      "scheduleName": "門明細表",
+      "series": "A6",
+      "defaultSheetRange": "A6-門表"
+    },
+    "window": {
+      "legendNamesPattern": "^窗表",
+      "scheduleName": "窗明細表",
+      "series": "A6",
+      "defaultSheetRange": "A6-窗表"
+    },
+    "issueSeverityMap": {
+      "BLOCKER": [
+        "模型類型標記空白",
+        "重複類型標記",
+        "指定圖例範圍缺格",
+        "缺圖例立面",
+        "外牆工程項目仍列明細表",
+        "尺寸不符",
+        "數量不符"
+      ],
+      "WARNING": [
+        "樓層或棟別位置需核對",
+        "五金欄需核對",
+        "備註需核對",
+        "圖例尺寸缺漏或無法解析",
+        "未使用圖例"
+      ]
+    }
+  },
+  "regulatoryThresholds": {
+    "stairMinHeadroomCm": 190,
+    "stairMaxRiserGeneralCm": 18,
+    "stairMaxRiserAccessibleCm": 16,
+    "stairMinTreadCm": 26,
+    "beamMinClearHeightMm": 2100,
+    "beamClearHeightLevels": [
+      "B2FL",
+      "B1FL",
+      "1FL"
+    ],
+    "corridorMinWidthMm": 1200,
+    "smokeExhaustLevels": [
+      "1FL",
+      "2FL",
+      "3FL"
+    ]
+  }
+}

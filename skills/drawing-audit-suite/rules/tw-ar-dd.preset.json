@@ -1,0 +1,200 @@
+{
+  "profileName": "TW-AR-DD-台灣細部設計圖預設檢核範本",
+  "_guide": "台灣細設階段 (AR 系列) 預設規則；專案專用之圖框名稱、棟別用詞衝突與樓層清單預設留空，請於執行前依目標模型實際參數補填。",
+  "_exampleTitleblockNames": [
+    "事務所標準_A1 metric"
+  ],
+  "_exampleBuildingTermMismatches": [
+    {
+      "sheetTerm": "A棟",
+      "viewMismatchTerm": "B棟"
+    }
+  ],
+  "sheetPrefixPattern": "^AR\\d+",
+  "deprecatedSheetPattern": "^AR\\d+-x",
+  "defaultPlanSeries": "AR2",
+  "stairSeries": "AR5",
+  "columnLayoutSeries": "AR1",
+  "indexScheduleNames": [
+    "細設圖說索引表",
+    "細設圖圖號及索引表",
+    "圖說索引表"
+  ],
+  "scheduleSeriesDefaults": {
+    "房間明細表": "AR1",
+    "粉刷材料表": "AR1"
+  },
+  "scheduleSheetDefaults": {
+    "房間明細表": "",
+    "粉刷材料表": ""
+  },
+  "expectedTitleblockNames": [],
+  "projectInfoPlaceholders": [
+    "在此輸入地址",
+    "專案編號",
+    "專案狀態",
+    "Enter address here",
+    "Project Number",
+    "Project Status"
+  ],
+  "requiredProjectInfoFields": [
+    "ProjectName",
+    "ClientName",
+    "ProjectNumber",
+    "Address",
+    "ProjectStatus"
+  ],
+  "warningSeverityRules": {
+    "BLOCKER": [
+      "同一個位置有相同的實體",
+      "不在正確的涵蓋範圍中",
+      "冗餘的房間",
+      "冗餘的區域",
+      "重複的 \"類型標記\"",
+      "亮顯的樓層重疊",
+      "插入物件與接合的牆衝突",
+      "樓梯頂部端點超過或無法達到",
+      "實際豎板高度大於",
+      "扶手完全放置於主體外部"
+    ],
+    "WARNING": [
+      "亮顯的牆重疊",
+      "牆與房間分隔線重疊",
+      "房間分隔線重疊",
+      "重複的 \"標記\"",
+      "重複的 \"編號\"",
+      "亮顯的牆要貼附至亮顯的目標上",
+      "實際梯段寬度小於",
+      "扶手是不連續的",
+      "亮顯的線重疊",
+      "不會自動接合"
+    ],
+    "INFO": [
+      "稍微偏離軸",
+      "輕微變形",
+      "超出長度填滿的間距太小",
+      "已接合但沒有相交",
+      "網格幾何圖形"
+    ]
+  },
+  "seriesRules": {
+    "AR1_column_layout": {
+      "sheetPattern": "^AR1-(1[0-9]|2[0-8])$",
+      "viewType": "FloorPlan",
+      "expectedTemplates": [
+        "柱位放樣圖"
+      ],
+      "allowedScales": [
+        300,
+        200,
+        100
+      ],
+      "scaleGuidance": "依分棟範圍框規則調整比例（例如全區 1:300、大型分棟 1:200、標準塔樓 1:100）。",
+      "maxTags": 0,
+      "maxViewports": 2
+    },
+    "AR3_elevation": {
+      "sheetPattern": "^AR3-",
+      "viewType": "Elevation",
+      "expectedTemplates": [
+        "細設圖立面"
+      ]
+    },
+    "AR4_section": {
+      "sheetPattern": "^AR4-0[1-3]$",
+      "viewType": "Section",
+      "expectedTemplates": [
+        "細設剖面圖 1/200-300"
+      ]
+    },
+    "AR5_stair_plan": {
+      "sheetPattern": "^AR5-",
+      "viewType": "FloorPlan",
+      "expectedTemplates": [
+        "細設樓梯平面圖 1/50"
+      ],
+      "expectedScale": 50
+    },
+    "AR5_stair_section": {
+      "sheetPattern": "^AR5-",
+      "viewType": "Section",
+      "expectedTemplates": [
+        "細設樓梯剖面"
+      ],
+      "expectedScale": 50
+    },
+    "AR6_door_window_legend": {
+      "sheetPattern": "^AR6-",
+      "viewType": "Legend",
+      "expectedScale": 50
+    },
+    "AR8_ceiling": {
+      "sheetPattern": "^AR8-",
+      "viewType": "CeilingPlan",
+      "expectedTemplates": [
+        "細設天花平面圖 1/200"
+      ]
+    }
+  },
+  "dirtyViewTemplatePatterns": [
+    "(?i)test",
+    "(?i)setion",
+    "(?i)copy"
+  ],
+  "namingRules": {
+    "punctuationSpacePattern": "[，、；：]\\s+",
+    "doubleSpacePattern": "  +",
+    "buildingTermMismatches": [],
+    "multiFloorSeparatorPattern": "[、~～-]"
+  },
+  "doorWindowAuditConfig": {
+    "door": {
+      "legendNamesPattern": "^門表",
+      "scheduleName": "門明細表",
+      "series": "AR6",
+      "defaultSheetRange": "AR6-門表"
+    },
+    "window": {
+      "legendNamesPattern": "^窗表",
+      "scheduleName": "窗明細表",
+      "series": "AR6",
+      "defaultSheetRange": "AR6-窗表"
+    },
+    "issueSeverityMap": {
+      "BLOCKER": [
+        "模型類型標記空白",
+        "重複類型標記",
+        "指定圖例範圍缺格",
+        "缺圖例立面",
+        "外牆工程項目仍列明細表",
+        "尺寸不符",
+        "數量不符"
+      ],
+      "WARNING": [
+        "樓層或棟別位置需核對",
+        "五金欄需核對",
+        "備註需核對",
+        "圖例尺寸缺漏或無法解析",
+        "未使用圖例"
+      ]
+    }
+  },
+  "regulatoryThresholds": {
+    "stairMinHeadroomCm": 190,
+    "stairMaxRiserGeneralCm": 18,
+    "stairMaxRiserAccessibleCm": 16,
+    "stairMinTreadCm": 26,
+    "beamMinClearHeightMm": 2100,
+    "beamClearHeightLevels": [
+      "B2FL",
+      "B1FL",
+      "1FL"
+    ],
+    "corridorMinWidthMm": 1200,
+    "smokeExhaustLevels": [
+      "1FL",
+      "2FL",
+      "3FL"
+    ]
+  }
+}

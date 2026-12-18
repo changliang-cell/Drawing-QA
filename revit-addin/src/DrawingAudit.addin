@@ -1,0 +1,11 @@
+<?xml version="1.0" encoding="utf-8"?>
+<RevitAddIns>
+  <AddIn Type="Application">
+    <Name>Drawing Audit QA</Name>
+    <Assembly>DrawingAudit\DrawingAudit.dll</Assembly>
+    <FullClassName>DrawingAudit.App</FullClassName>
+    <AddInId>B6E4C912-3D7A-4F8B-9A21-7C5E8D04A1F3</AddInId>
+    <VendorId>DrawingAudit</VendorId>
+    <VendorDescription>Standalone 4-Layer Pre-Issue QA/QC Audit Plugin for Revit 2024-2026</VendorDescription>
+  </AddIn>
+</RevitAddIns>

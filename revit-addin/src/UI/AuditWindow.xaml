@@ -1,0 +1,430 @@
+<Window x:Class="DrawingAudit.UI.AuditWindow"
+        xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        Title="圖面核對 QA — Revit 出圖前四層唯讀檢核儀表板"
+        Width="1220" Height="780"
+        MinWidth="960" MinHeight="620"
+        WindowStartupLocation="CenterOwner"
+        UseLayoutRounding="True"
+        Background="#F8FAFC"
+        FontFamily="Microsoft JhengHei, Segoe UI">
+  <Window.Resources>
+    <Style x:Key="SeverityBadgeStyle" TargetType="Border">
+      <Setter Property="CornerRadius" Value="10"/>
+      <Setter Property="Padding" Value="8,2"/>
+      <Setter Property="HorizontalAlignment" Value="Center"/>
+      <Style.Triggers>
+        <DataTrigger Binding="{Binding Severity}" Value="BLOCKER">
+          <Setter Property="Background" Value="#FEE2E2"/>
+        </DataTrigger>
+        <DataTrigger Binding="{Binding Severity}" Value="WARNING">
+          <Setter Property="Background" Value="#FEF3C7"/>
+        </DataTrigger>
+        <DataTrigger Binding="{Binding Severity}" Value="INFO">
+          <Setter Property="Background" Value="#DBEAFE"/>
+        </DataTrigger>
+      </Style.Triggers>
+    </Style>
+    <Style x:Key="SeverityTextStyle" TargetType="TextBlock">
+      <Setter Property="FontWeight" Value="Bold"/>
+      <Setter Property="FontSize" Value="11"/>
+      <Style.Triggers>
+        <DataTrigger Binding="{Binding Severity}" Value="BLOCKER">
+          <Setter Property="Foreground" Value="#991B1B"/>
+        </DataTrigger>
+        <DataTrigger Binding="{Binding Severity}" Value="WARNING">
+          <Setter Property="Foreground" Value="#92400E"/>
+        </DataTrigger>
+        <DataTrigger Binding="{Binding Severity}" Value="INFO">
+          <Setter Property="Foreground" Value="#1E40AF"/>
+        </DataTrigger>
+      </Style.Triggers>
+    </Style>
+    <Style x:Key="SheetStatusBadgeStyle" TargetType="Border">
+      <Setter Property="CornerRadius" Value="10"/>
+      <Setter Property="Padding" Value="8,2"/>
+      <Setter Property="HorizontalAlignment" Value="Center"/>
+      <Style.Triggers>
+        <DataTrigger Binding="{Binding Status}" Value="BLOCKER">
+          <Setter Property="Background" Value="#FEE2E2"/>
+        </DataTrigger>
+        <DataTrigger Binding="{Binding Status}" Value="WARNING">
+          <Setter Property="Background" Value="#FEF3C7"/>
+        </DataTrigger>
+        <DataTrigger Binding="{Binding Status}" Value="PASS">
+          <Setter Property="Background" Value="#DCFCE7"/>
+        </DataTrigger>
+        <DataTrigger Binding="{Binding Status}" Value="RAN">
+          <Setter Property="Background" Value="#DCFCE7"/>
+        </DataTrigger>
+        <DataTrigger Binding="{Binding Status}" Value="SKIPPED">
+          <Setter Property="Background" Value="#E2E8F0"/>
+        </DataTrigger>
+      </Style.Triggers>
+    </Style>
+    <Style x:Key="SheetStatusTextStyle" TargetType="TextBlock">
+      <Setter Property="FontWeight" Value="Bold"/>
+      <Setter Property="FontSize" Value="11"/>
+      <Style.Triggers>
+        <DataTrigger Binding="{Binding Status}" Value="BLOCKER">
+          <Setter Property="Foreground" Value="#991B1B"/>
+        </DataTrigger>
+        <DataTrigger Binding="{Binding Status}" Value="WARNING">
+          <Setter Property="Foreground" Value="#92400E"/>
+        </DataTrigger>
+        <DataTrigger Binding="{Binding Status}" Value="PASS">
+          <Setter Property="Foreground" Value="#166534"/>
+        </DataTrigger>
+        <DataTrigger Binding="{Binding Status}" Value="RAN">
+          <Setter Property="Foreground" Value="#166534"/>
+        </DataTrigger>
+        <DataTrigger Binding="{Binding Status}" Value="SKIPPED">
+          <Setter Property="Foreground" Value="#475569"/>
+        </DataTrigger>
+      </Style.Triggers>
+    </Style>
+    <Style TargetType="DataGrid">
+      <Setter Property="AutoGenerateColumns" Value="False"/>
+      <Setter Property="IsReadOnly" Value="True"/>
+      <Setter Property="HeadersVisibility" Value="Column"/>
+      <Setter Property="GridLinesVisibility" Value="Horizontal"/>
+      <Setter Property="HorizontalGridLinesBrush" Value="#E2E8F0"/>
+      <Setter Property="RowBackground" Value="#FFFFFF"/>
+      <Setter Property="AlternatingRowBackground" Value="#F8FAFC"/>
+      <Setter Property="SelectionMode" Value="Single"/>
+      <Setter Property="CanUserAddRows" Value="False"/>
+      <Setter Property="BorderBrush" Value="#CBD5E1"/>
+      <Setter Property="BorderThickness" Value="1"/>
+      <Setter Property="FontSize" Value="12"/>
+    </Style>
+    <Style TargetType="DataGridColumnHeader">
+      <Setter Property="Background" Value="#F1F5F9"/>
+      <Setter Property="Foreground" Value="#0F172A"/>
+      <Setter Property="FontWeight" Value="Bold"/>
+      <Setter Property="Padding" Value="8,7"/>
+      <Setter Property="BorderBrush" Value="#E2E8F0"/>
+      <Setter Property="BorderThickness" Value="0,0,1,1"/>
+    </Style>
+    <Style TargetType="DataGridCell">
+      <Setter Property="Padding" Value="6,5"/>
+      <Setter Property="BorderThickness" Value="0"/>
+      <Setter Property="VerticalAlignment" Value="Center"/>
+    </Style>
+  </Window.Resources>
+
+  <Grid>
+    <Grid.RowDefinitions>
+      <RowDefinition Height="Auto"/>
+      <RowDefinition Height="Auto"/>
+      <RowDefinition Height="Auto"/>
+      <RowDefinition Height="*"/>
+      <RowDefinition Height="Auto"/>
+    </Grid.RowDefinitions>
+
+    <!-- Row 0: Header -->
+    <Border Grid.Row="0" Background="#0F172A" Padding="18,14">
+      <Grid>
+        <Grid.ColumnDefinitions>
+          <ColumnDefinition Width="*"/>
+          <ColumnDefinition Width="Auto"/>
+        </Grid.ColumnDefinitions>
+        <StackPanel Grid.Column="0">
+          <TextBlock Text="Revit 出圖前四層唯讀檢核儀表板（DrawingAudit）" Foreground="White" FontSize="17" FontWeight="Bold"/>
+          <TextBlock x:Name="TxtProjectMeta" Text="尚未執行檢核 — 請選擇規則檔後點擊「執行唯讀檢核」（零交易、不修改模型）"
+                     Foreground="#CBD5E1" FontSize="12" Margin="0,4,0,0"/>
+        </StackPanel>
+        <StackPanel Grid.Column="1" Orientation="Horizontal" VerticalAlignment="Center">
+          <Button x:Name="BtnRunAudit" Content="▶ 執行唯讀檢核" Click="BtnRunAudit_Click"
+                  Background="#10B981" Foreground="White" FontWeight="Bold" FontSize="13"
+                  Padding="16,8" BorderThickness="0" Cursor="Hand" Margin="0,0,8,0"/>
+          <Button x:Name="BtnInspectModel" Content="偵測模型參數" Click="BtnInspectModel_Click"
+                  Background="#334155" Foreground="White" FontSize="12"
+                  Padding="12,8" BorderThickness="0" Cursor="Hand" Margin="0,0,8,0"/>
+          <Button x:Name="BtnExportHtml" Content="匯出 HTML" Click="BtnExportHtml_Click"
+                  Background="#2563EB" Foreground="White" FontWeight="SemiBold" FontSize="12"
+                  Padding="12,8" BorderThickness="0" Cursor="Hand" Margin="0,0,8,0" IsEnabled="False"/>
+          <Button x:Name="BtnExportXlsx" Content="匯出 Excel" Click="BtnExportXlsx_Click"
+                  Background="#0284C7" Foreground="White" FontWeight="SemiBold" FontSize="12"
+                  Padding="12,8" BorderThickness="0" Cursor="Hand" IsEnabled="False"/>
+        </StackPanel>
+      </Grid>
+    </Border>
+
+    <!-- Row 1: Rule & Layer Configuration Bar -->
+    <Border Grid.Row="1" Background="White" BorderBrush="#E2E8F0" BorderThickness="0,0,0,1" Padding="16,10">
+      <WrapPanel VerticalAlignment="Center">
+        <TextBlock Text="規則範本：" VerticalAlignment="Center" FontWeight="SemiBold" Foreground="#334155" Margin="0,0,6,0"/>
+        <ComboBox x:Name="CboRules" Width="280" Height="28" DisplayMemberPath="DisplayName" SelectedValuePath="FilePath" Margin="0,0,6,0"/>
+        <Button x:Name="BtnBrowseRule" Content="瀏覽 JSON..." Click="BtnBrowseRule_Click" Height="28" Padding="10,0" Margin="0,0,16,0"/>
+
+        <TextBlock Text="圖號覆寫(選填)：" VerticalAlignment="Center" FontWeight="SemiBold" Foreground="#334155" Margin="0,0,6,0"/>
+        <TextBox x:Name="TxtPrefixOverride" Width="110" Height="28" VerticalContentAlignment="Center" Padding="6,0"
+                 ToolTip="例如：^AR5- 或 ^A2-，留空則依規則檔設定" Margin="0,0,16,0"/>
+
+        <CheckBox x:Name="ChkL1" Content="L1 健康與法規" IsChecked="True" VerticalAlignment="Center" Margin="0,0,10,0"/>
+        <CheckBox x:Name="ChkStair3D" Content="樓梯淨高(3D射線)" IsChecked="True" VerticalAlignment="Center" Margin="0,0,12,0"/>
+        <CheckBox x:Name="ChkL2" Content="L2 門窗與房間" IsChecked="True" VerticalAlignment="Center" Margin="0,0,10,0"/>
+        <CheckBox x:Name="ChkL3" Content="L3 樣板與比例" IsChecked="True" VerticalAlignment="Center" Margin="0,0,10,0"/>
+        <CheckBox x:Name="ChkL4" Content="L4 索引與視埠" IsChecked="True" VerticalAlignment="Center"/>
+      </WrapPanel>
+    </Border>
+
+    <!-- Row 2: KPI Cards -->
+    <Grid Grid.Row="2" Margin="16,12,16,6">
+      <Grid.ColumnDefinitions>
+        <ColumnDefinition Width="*"/>
+        <ColumnDefinition Width="*"/>
+        <ColumnDefinition Width="*"/>
+        <ColumnDefinition Width="*"/>
+        <ColumnDefinition Width="*"/>
+      </Grid.ColumnDefinitions>
+
+      <Border Grid.Column="0" Background="White" BorderBrush="#E2E8F0" BorderThickness="1" CornerRadius="8" Padding="14,10" Margin="0,0,10,0">
+        <StackPanel>
+          <TextBlock Text="出圖準備度評分" Foreground="#64748B" FontSize="11" FontWeight="SemiBold"/>
+          <TextBlock x:Name="KpiScore" Text="-" FontSize="24" FontWeight="ExtraBold" Foreground="#0F172A" Margin="0,2,0,0"/>
+          <TextBlock x:Name="KpiGate" Text="待檢核" FontSize="11" Foreground="#64748B"/>
+        </StackPanel>
+      </Border>
+
+      <Border Grid.Column="1" Background="White" BorderBrush="#FECACA" BorderThickness="1" CornerRadius="8" Padding="14,10" Margin="0,0,10,0">
+        <StackPanel>
+          <TextBlock Text="BLOCKER（禁止出圖）" Foreground="#991B1B" FontSize="11" FontWeight="SemiBold"/>
+          <TextBlock x:Name="KpiBlocker" Text="0" FontSize="24" FontWeight="ExtraBold" Foreground="#DC2626" Margin="0,2,0,0"/>
+          <TextBlock Text="須清零始得發圖" FontSize="11" Foreground="#64748B"/>
+        </StackPanel>
+      </Border>
+
+      <Border Grid.Column="2" Background="White" BorderBrush="#FDE68A" BorderThickness="1" CornerRadius="8" Padding="14,10" Margin="0,0,10,0">
+        <StackPanel>
+          <TextBlock Text="WARNING（須複核）" Foreground="#92400E" FontSize="11" FontWeight="SemiBold"/>
+          <TextBlock x:Name="KpiWarning" Text="0" FontSize="24" FontWeight="ExtraBold" Foreground="#D97706" Margin="0,2,0,0"/>
+          <TextBlock Text="須設計端確認簽認" FontSize="11" Foreground="#64748B"/>
+        </StackPanel>
+      </Border>
+
+      <Border Grid.Column="3" Background="White" BorderBrush="#BFDBFE" BorderThickness="1" CornerRadius="8" Padding="14,10" Margin="0,0,10,0">
+        <StackPanel>
+          <TextBlock Text="INFO（建議優化）" Foreground="#1E40AF" FontSize="11" FontWeight="SemiBold"/>
+          <TextBlock x:Name="KpiInfo" Text="0" FontSize="24" FontWeight="ExtraBold" Foreground="#2563EB" Margin="0,2,0,0"/>
+          <TextBlock Text="命名與品質提醒" FontSize="11" Foreground="#64748B"/>
+        </StackPanel>
+      </Border>
+
+      <Border Grid.Column="4" Background="White" BorderBrush="#E2E8F0" BorderThickness="1" CornerRadius="8" Padding="14,10">
+        <StackPanel>
+          <TextBlock Text="目標圖紙 / 模型警告" Foreground="#64748B" FontSize="11" FontWeight="SemiBold"/>
+          <TextBlock x:Name="KpiSheetsWarnings" Text="- / -" FontSize="22" FontWeight="ExtraBold" Foreground="#0F172A" Margin="0,2,0,0"/>
+          <TextBlock x:Name="KpiTotalSheets" Text="含模型全圖紙" FontSize="11" Foreground="#64748B"/>
+        </StackPanel>
+      </Border>
+    </Grid>
+
+    <!-- Row 3: Tabs -->
+    <TabControl Grid.Row="3" Margin="16,6,16,10" Background="White" BorderBrush="#CBD5E1">
+      <!-- Tab 1: Issues -->
+      <TabItem Header="待修正清單">
+        <Grid Margin="10">
+          <Grid.RowDefinitions>
+            <RowDefinition Height="Auto"/>
+            <RowDefinition Height="*"/>
+          </Grid.RowDefinitions>
+          <Grid Grid.Row="0" Margin="0,0,0,8">
+            <Grid.ColumnDefinitions>
+              <ColumnDefinition Width="*"/>
+              <ColumnDefinition Width="Auto"/>
+            </Grid.ColumnDefinitions>
+            <WrapPanel Grid.Column="0" VerticalAlignment="Center">
+              <TextBox x:Name="TxtIssueSearch" Width="260" Height="28" VerticalContentAlignment="Center" Padding="6,0"
+                       TextChanged="IssueFilterChanged" ToolTip="輸入圖號、ElementId、規則碼或關鍵字即時篩選" Margin="0,0,10,0"/>
+              <CheckBox x:Name="ChkSevBlocker" Content="BLOCKER" IsChecked="True" Checked="IssueFilterChanged" Unchecked="IssueFilterChanged" VerticalAlignment="Center" Foreground="#991B1B" FontWeight="Bold" Margin="0,0,8,0"/>
+              <CheckBox x:Name="ChkSevWarning" Content="WARNING" IsChecked="True" Checked="IssueFilterChanged" Unchecked="IssueFilterChanged" VerticalAlignment="Center" Foreground="#92400E" FontWeight="Bold" Margin="0,0,8,0"/>
+              <CheckBox x:Name="ChkSevInfo" Content="INFO" IsChecked="True" Checked="IssueFilterChanged" Unchecked="IssueFilterChanged" VerticalAlignment="Center" Foreground="#1E40AF" FontWeight="Bold" Margin="0,0,12,0"/>
+              <ComboBox x:Name="CboLayerFilter" Width="170" Height="28" SelectionChanged="IssueFilterChanged" Margin="0,0,10,0"/>
+              <TextBlock x:Name="TxtFilteredCount" Text="顯示 0 筆" VerticalAlignment="Center" Foreground="#64748B" FontSize="12"/>
+            </WrapPanel>
+            <StackPanel Grid.Column="1" Orientation="Horizontal">
+              <Button x:Name="BtnLocateElement" Content="🔍 定位並縮放元件" Click="BtnLocateElement_Click"
+                      Background="#1E293B" Foreground="White" Padding="12,5" BorderThickness="0" Cursor="Hand" Margin="0,0,6,0"/>
+              <Button x:Name="BtnCopyId" Content="複製 ElementId" Click="BtnCopyId_Click"
+                      Background="#E2E8F0" Foreground="#0F172A" Padding="10,5" BorderThickness="0" Cursor="Hand"/>
+            </StackPanel>
+          </Grid>
+
+          <DataGrid x:Name="GridIssues" Grid.Row="1" MouseDoubleClick="GridIssues_MouseDoubleClick">
+            <DataGrid.Columns>
+              <DataGridTextColumn Header="編號" Binding="{Binding Id}" Width="78"/>
+              <DataGridTemplateColumn Header="等級" Width="92" SortMemberPath="Severity">
+                <DataGridTemplateColumn.CellTemplate>
+                  <DataTemplate>
+                    <Border Style="{StaticResource SeverityBadgeStyle}">
+                      <TextBlock Text="{Binding Severity}" Style="{StaticResource SeverityTextStyle}"/>
+                    </Border>
+                  </DataTemplate>
+                </DataGridTemplateColumn.CellTemplate>
+              </DataGridTemplateColumn>
+              <DataGridTextColumn Header="檢核層" Binding="{Binding Layer}" Width="140"/>
+              <DataGridTextColumn Header="系列" Binding="{Binding Series}" Width="68"/>
+              <DataGridTextColumn Header="圖號" Binding="{Binding SheetNumber}" Width="88"/>
+              <DataGridTextColumn Header="ElementId" Binding="{Binding ElementIdText}" Width="130"/>
+              <DataGridTextColumn Header="問題摘要" Binding="{Binding Summary}" Width="260">
+                <DataGridTextColumn.ElementStyle>
+                  <Style TargetType="TextBlock">
+                    <Setter Property="TextWrapping" Value="Wrap"/>
+                  </Style>
+                </DataGridTextColumn.ElementStyle>
+              </DataGridTextColumn>
+              <DataGridTextColumn Header="詳細說明" Binding="{Binding Detail}" Width="260">
+                <DataGridTextColumn.ElementStyle>
+                  <Style TargetType="TextBlock">
+                    <Setter Property="TextWrapping" Value="Wrap"/>
+                    <Setter Property="Foreground" Value="#475569"/>
+                  </Style>
+                </DataGridTextColumn.ElementStyle>
+              </DataGridTextColumn>
+              <DataGridTextColumn Header="建議處置" Binding="{Binding RecommendedAction}" Width="*">
+                <DataGridTextColumn.ElementStyle>
+                  <Style TargetType="TextBlock">
+                    <Setter Property="TextWrapping" Value="Wrap"/>
+                  </Style>
+                </DataGridTextColumn.ElementStyle>
+              </DataGridTextColumn>
+            </DataGrid.Columns>
+          </DataGrid>
+        </Grid>
+      </TabItem>
+
+      <!-- Tab 2: Sheet Matrix -->
+      <TabItem Header="圖紙逐張矩陣">
+        <Grid Margin="10">
+          <Grid.RowDefinitions>
+            <RowDefinition Height="Auto"/>
+            <RowDefinition Height="*"/>
+          </Grid.RowDefinitions>
+          <DockPanel Grid.Row="0" Margin="0,0,0,8">
+            <TextBox x:Name="TxtSheetSearch" Width="240" Height="28" VerticalContentAlignment="Center" Padding="6,0"
+                     TextChanged="SheetFilterChanged" ToolTip="篩選圖號或圖紙名稱" Margin="0,0,10,0"/>
+            <ComboBox x:Name="CboSheetStatus" Width="140" Height="28" SelectionChanged="SheetFilterChanged" Margin="0,0,10,0">
+              <ComboBoxItem Content="全部狀態" IsSelected="True"/>
+              <ComboBoxItem Content="BLOCKER"/>
+              <ComboBoxItem Content="WARNING"/>
+              <ComboBoxItem Content="PASS"/>
+            </ComboBox>
+            <Button Content="開啟選取圖紙" Click="BtnOpenSheet_Click" Background="#1E293B" Foreground="White"
+                    Padding="12,5" BorderThickness="0" Cursor="Hand" DockPanel.Dock="Right"/>
+            <TextBlock Text="提示：雙擊任一圖紙列可直接切換 Revit 作用中視圖至該圖紙。" VerticalAlignment="Center" Foreground="#64748B" FontSize="12"/>
+          </DockPanel>
+          <DataGrid x:Name="GridSheets" Grid.Row="1" MouseDoubleClick="GridSheets_MouseDoubleClick">
+            <DataGrid.Columns>
+              <DataGridTextColumn Header="圖號" Binding="{Binding SheetNumber}" Width="105"/>
+              <DataGridTextColumn Header="圖紙名稱" Binding="{Binding SheetName}" Width="260"/>
+              <DataGridTextColumn Header="索引納管" Binding="{Binding IndexedDisplay}" Width="80"/>
+              <DataGridTextColumn Header="視埠數" Binding="{Binding ViewportCount}" Width="75"/>
+              <DataGridTextColumn Header="空圖" Binding="{Binding IsEmptyDisplay}" Width="65"/>
+              <DataGridTextColumn Header="視埠重疊" Binding="{Binding OverlapCount}" Width="80"/>
+              <DataGridTextColumn Header="圖框狀態" Binding="{Binding TitleblockStatus}" Width="170"/>
+              <DataGridTextColumn Header="問題數" Binding="{Binding IssueCount}" Width="75"/>
+              <DataGridTemplateColumn Header="狀態" Width="100" SortMemberPath="Status">
+                <DataGridTemplateColumn.CellTemplate>
+                  <DataTemplate>
+                    <Border Style="{StaticResource SheetStatusBadgeStyle}">
+                      <TextBlock Text="{Binding Status}" Style="{StaticResource SheetStatusTextStyle}"/>
+                    </Border>
+                  </DataTemplate>
+                </DataGridTemplateColumn.CellTemplate>
+              </DataGridTemplateColumn>
+            </DataGrid.Columns>
+          </DataGrid>
+        </Grid>
+      </TabItem>
+
+      <!-- Tab 3: Health & Warnings -->
+      <TabItem Header="模型警告與法規">
+        <Grid Margin="10">
+          <Grid.RowDefinitions>
+            <RowDefinition Height="Auto"/>
+            <RowDefinition Height="130"/>
+            <RowDefinition Height="Auto"/>
+            <RowDefinition Height="*"/>
+          </Grid.RowDefinitions>
+          <TextBlock Grid.Row="0" Text="法規預檢結果" FontWeight="Bold" FontSize="13" Foreground="#0F172A" Margin="0,0,0,6"/>
+          <DataGrid x:Name="GridRegulatory" Grid.Row="1" Margin="0,0,0,10">
+            <DataGrid.Columns>
+              <DataGridTemplateColumn Header="狀態" Width="95" SortMemberPath="Status">
+                <DataGridTemplateColumn.CellTemplate>
+                  <DataTemplate>
+                    <Border Style="{StaticResource SheetStatusBadgeStyle}">
+                      <TextBlock Text="{Binding Status}" Style="{StaticResource SheetStatusTextStyle}"/>
+                    </Border>
+                  </DataTemplate>
+                </DataGridTemplateColumn.CellTemplate>
+              </DataGridTemplateColumn>
+              <DataGridTextColumn Header="檢核項目" Binding="{Binding Title}" Width="200"/>
+              <DataGridTextColumn Header="摘要" Binding="{Binding Summary}" Width="280"/>
+              <DataGridTextColumn Header="明細" Binding="{Binding Detail}" Width="*"/>
+            </DataGrid.Columns>
+          </DataGrid>
+          <DockPanel Grid.Row="2" Margin="0,0,0,6">
+            <TextBlock Text="Revit 原生模型警告群組（雙擊任一列可選取範例元素）" FontWeight="Bold" FontSize="13" Foreground="#0F172A" VerticalAlignment="Center"/>
+          </DockPanel>
+          <DataGrid x:Name="GridWarnings" Grid.Row="3" MouseDoubleClick="GridWarnings_MouseDoubleClick">
+            <DataGrid.Columns>
+              <DataGridTemplateColumn Header="分級" Width="95" SortMemberPath="Severity">
+                <DataGridTemplateColumn.CellTemplate>
+                  <DataTemplate>
+                    <Border Style="{StaticResource SeverityBadgeStyle}">
+                      <TextBlock Text="{Binding Severity}" Style="{StaticResource SeverityTextStyle}"/>
+                    </Border>
+                  </DataTemplate>
+                </DataGridTemplateColumn.CellTemplate>
+              </DataGridTemplateColumn>
+              <DataGridTextColumn Header="數量" Binding="{Binding Count}" Width="75"/>
+              <DataGridTextColumn Header="警告訊息" Binding="{Binding Message}" Width="520">
+                <DataGridTextColumn.ElementStyle>
+                  <Style TargetType="TextBlock">
+                    <Setter Property="TextWrapping" Value="Wrap"/>
+                  </Style>
+                </DataGridTextColumn.ElementStyle>
+              </DataGridTextColumn>
+              <DataGridTextColumn Header="範例 ElementId" Binding="{Binding SampleIdsText}" Width="*"/>
+            </DataGrid.Columns>
+          </DataGrid>
+        </Grid>
+      </TabItem>
+
+      <!-- Tab 4: Module Status -->
+      <TabItem Header="模組狀態與參數">
+        <Grid Margin="10">
+          <Grid.RowDefinitions>
+            <RowDefinition Height="Auto"/>
+            <RowDefinition Height="*"/>
+          </Grid.RowDefinitions>
+          <TextBlock x:Name="TxtLinkedModels" Grid.Row="0" Text="連結模型：-" FontWeight="SemiBold" Foreground="#334155" Margin="0,0,0,8"/>
+          <DataGrid x:Name="GridModules" Grid.Row="1">
+            <DataGrid.Columns>
+              <DataGridTextColumn Header="檢核模組" Binding="{Binding Module}" Width="240"/>
+              <DataGridTemplateColumn Header="狀態" Width="100" SortMemberPath="Status">
+                <DataGridTemplateColumn.CellTemplate>
+                  <DataTemplate>
+                    <Border Style="{StaticResource SheetStatusBadgeStyle}">
+                      <TextBlock Text="{Binding Status}" Style="{StaticResource SheetStatusTextStyle}"/>
+                    </Border>
+                  </DataTemplate>
+                </DataGridTemplateColumn.CellTemplate>
+              </DataGridTemplateColumn>
+              <DataGridTextColumn Header="執行說明" Binding="{Binding Note}" Width="*"/>
+            </DataGrid.Columns>
+          </DataGrid>
+        </Grid>
+      </TabItem>
+    </TabControl>
+
+    <!-- Row 4: Status Bar -->
+    <Border Grid.Row="4" Background="#F1F5F9" BorderBrush="#E2E8F0" BorderThickness="0,1,0,0" Padding="14,7">
+      <DockPanel>
+        <TextBlock Text="唯讀安全保證：本檢核不開啟任何 Transaction，絕不修改模型。" DockPanel.Dock="Right" Foreground="#64748B" FontSize="11"/>
+        <TextBlock x:Name="TxtStatus" Text="就緒。請確認規則範本後按下「執行唯讀檢核」。" Foreground="#0F172A" FontSize="12"/>
+      </DockPanel>
+    </Border>
+  </Grid>
+</Window>

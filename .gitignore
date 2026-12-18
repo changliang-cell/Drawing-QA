@@ -1,0 +1,18 @@
+# Build artifacts (keep revit-addin/dist/ tracked!)
+revit-addin/src/bin/
+revit-addin/src/obj/
+revit-addin/tests/*/bin/
+revit-addin/tests/*/obj/
+.vs/
+*.user
+*.suo
+*.pdb
+
+# Audit run outputs
+qa-out/
+runs/
+
+# Dependencies & OS temp files
+node_modules/
+.DS_Store
+Thumbs.db
