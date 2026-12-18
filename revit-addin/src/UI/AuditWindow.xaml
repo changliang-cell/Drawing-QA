@@ -262,18 +262,19 @@
               <ColumnDefinition Width="Auto"/>
             </Grid.ColumnDefinitions>
             <WrapPanel Grid.Column="0" VerticalAlignment="Center">
-              <TextBox x:Name="TxtIssueSearch" Width="260" Height="28" VerticalContentAlignment="Center" Padding="6,0"
-                       TextChanged="IssueFilterChanged" ToolTip="輸入圖號、ElementId、規則碼或關鍵字即時篩選" Margin="0,0,10,0"/>
+              <TextBox x:Name="TxtIssueSearch" Width="250" Height="28" VerticalContentAlignment="Center" Padding="6,0"
+                       TextChanged="IssueFilterChanged" ToolTip="輸入樓層、空間／房間、軸網、圖號或關鍵字即時篩選" Margin="0,0,10,0"/>
               <CheckBox x:Name="ChkSevBlocker" Content="BLOCKER" IsChecked="True" Checked="IssueFilterChanged" Unchecked="IssueFilterChanged" VerticalAlignment="Center" Foreground="#991B1B" FontWeight="Bold" Margin="0,0,8,0"/>
               <CheckBox x:Name="ChkSevWarning" Content="WARNING" IsChecked="True" Checked="IssueFilterChanged" Unchecked="IssueFilterChanged" VerticalAlignment="Center" Foreground="#92400E" FontWeight="Bold" Margin="0,0,8,0"/>
               <CheckBox x:Name="ChkSevInfo" Content="INFO" IsChecked="True" Checked="IssueFilterChanged" Unchecked="IssueFilterChanged" VerticalAlignment="Center" Foreground="#1E40AF" FontWeight="Bold" Margin="0,0,12,0"/>
-              <ComboBox x:Name="CboLayerFilter" Width="170" Height="28" SelectionChanged="IssueFilterChanged" Margin="0,0,10,0"/>
+              <ComboBox x:Name="CboLayerFilter" Width="160" Height="28" SelectionChanged="IssueFilterChanged" Margin="0,0,8,0"/>
+              <ComboBox x:Name="CboLevelFilter" Width="120" Height="28" SelectionChanged="IssueFilterChanged" Margin="0,0,10,0"/>
               <TextBlock x:Name="TxtFilteredCount" Text="顯示 0 筆" VerticalAlignment="Center" Foreground="#64748B" FontSize="12"/>
             </WrapPanel>
             <StackPanel Grid.Column="1" Orientation="Horizontal">
               <Button x:Name="BtnLocateElement" Content="🔍 定位並縮放元件" Click="BtnLocateElement_Click"
                       Background="#1E293B" Foreground="White" Padding="12,5" BorderThickness="0" Cursor="Hand" Margin="0,0,6,0"/>
-              <Button x:Name="BtnCopyId" Content="複製 ElementId" Click="BtnCopyId_Click"
+              <Button x:Name="BtnCopyLocation" Content="複製位置描述" Click="BtnCopyLocation_Click"
                       Background="#E2E8F0" Foreground="#0F172A" Padding="10,5" BorderThickness="0" Cursor="Hand"/>
             </StackPanel>
           </Grid>
@@ -292,8 +293,16 @@
               </DataGridTemplateColumn>
               <DataGridTextColumn Header="檢核層" Binding="{Binding Layer}" Width="140"/>
               <DataGridTextColumn Header="系列" Binding="{Binding Series}" Width="68"/>
-              <DataGridTextColumn Header="圖號" Binding="{Binding SheetNumber}" Width="88"/>
-              <DataGridTextColumn Header="ElementId" Binding="{Binding ElementIdText}" Width="130"/>
+              <DataGridTextColumn Header="圖號" Binding="{Binding SheetNumber}" Width="84"/>
+              <DataGridTextColumn Header="所在位置（樓層／空間／軸網）" Binding="{Binding Location}" Width="240">
+                <DataGridTextColumn.ElementStyle>
+                  <Style TargetType="TextBlock">
+                    <Setter Property="TextWrapping" Value="Wrap"/>
+                    <Setter Property="FontWeight" Value="SemiBold"/>
+                    <Setter Property="Foreground" Value="#0F172A"/>
+                  </Style>
+                </DataGridTextColumn.ElementStyle>
+              </DataGridTextColumn>
               <DataGridTextColumn Header="問題摘要" Binding="{Binding Summary}" Width="260">
                 <DataGridTextColumn.ElementStyle>
                   <Style TargetType="TextBlock">
@@ -385,11 +394,19 @@
                   </Style>
                 </DataGridTextColumn.ElementStyle>
               </DataGridTextColumn>
-              <DataGridTextColumn Header="明細與範例 ID" Binding="{Binding Detail}" Width="*">
+              <DataGridTextColumn Header="明細" Binding="{Binding Detail}" Width="240">
                 <DataGridTextColumn.ElementStyle>
                   <Style TargetType="TextBlock">
                     <Setter Property="TextWrapping" Value="Wrap"/>
                     <Setter Property="Foreground" Value="#475569"/>
+                  </Style>
+                </DataGridTextColumn.ElementStyle>
+              </DataGridTextColumn>
+              <DataGridTextColumn Header="代表位置（樓層／空間／軸網）" Binding="{Binding SampleLocationsText}" Width="*">
+                <DataGridTextColumn.ElementStyle>
+                  <Style TargetType="TextBlock">
+                    <Setter Property="TextWrapping" Value="Wrap"/>
+                    <Setter Property="Foreground" Value="#0F172A"/>
                   </Style>
                 </DataGridTextColumn.ElementStyle>
               </DataGridTextColumn>
@@ -414,7 +431,15 @@
                 </DataGridTemplateColumn.CellTemplate>
               </DataGridTemplateColumn>
               <DataGridTextColumn Header="規則碼" Binding="{Binding RuleId}" Width="165"/>
-              <DataGridTextColumn Header="ElementId" Binding="{Binding ElementIdText}" Width="120"/>
+              <DataGridTextColumn Header="所在位置（樓層／空間／軸網）" Binding="{Binding Location}" Width="220">
+                <DataGridTextColumn.ElementStyle>
+                  <Style TargetType="TextBlock">
+                    <Setter Property="TextWrapping" Value="Wrap"/>
+                    <Setter Property="FontWeight" Value="SemiBold"/>
+                    <Setter Property="Foreground" Value="#0F172A"/>
+                  </Style>
+                </DataGridTextColumn.ElementStyle>
+              </DataGridTextColumn>
               <DataGridTextColumn Header="違規項目摘要" Binding="{Binding Summary}" Width="300">
                 <DataGridTextColumn.ElementStyle>
                   <Style TargetType="TextBlock">
@@ -534,7 +559,13 @@
                   </Style>
                 </DataGridTextColumn.ElementStyle>
               </DataGridTextColumn>
-              <DataGridTextColumn Header="範例 ElementId" Binding="{Binding SampleIdsText}" Width="*"/>
+              <DataGridTextColumn Header="代表位置（樓層／空間／軸網）" Binding="{Binding SampleLocationsText}" Width="*">
+                <DataGridTextColumn.ElementStyle>
+                  <Style TargetType="TextBlock">
+                    <Setter Property="TextWrapping" Value="Wrap"/>
+                  </Style>
+                </DataGridTextColumn.ElementStyle>
+              </DataGridTextColumn>
             </DataGrid.Columns>
           </DataGrid>
         </Grid>

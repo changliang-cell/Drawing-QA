@@ -40,11 +40,13 @@ drawing-audit-rules/
         │   ├── project-profile.template.json        # 空白新專案起手規則範本
         │   └── structural-cad-audit.template.json   # CAD vs Revit 結構比對規則範本
         └── scripts/
-            ├── audit-engine.mjs                     # 零相依五層檢核主引擎（僅用 Node.js 內建模組）
-            ├── html-reporter.mjs                    # 100% 離線單檔互動儀表板 (qa-report.html)
-            ├── xlsx-writer.mjs                      # 零相依 6 工作表簽核表 (qa-signoff.xlsx)
+            ├── audit-engine.mjs                     # 零相依五層檢核主引擎（含空間位置反查，僅用 Node.js 內建模組）
+            ├── spatial-resolver.mjs                 # Layer 0 空間位置反查引擎（樓層／房間／軸網交點／圖紙視圖）
+            ├── extract-unresolved-ids.mjs           # 未解析元件 ID 萃取器（供 MCP 分批補查位置）
+            ├── html-reporter.mjs                    # 100% 離線單檔互動儀表板 (qa-report.html，預設隱藏 ElementId)
+            ├── xlsx-writer.mjs                      # 零相依 6 工作表簽核表 (qa-signoff.xlsx，預設顯示空間位置)
             ├── validate-rules.mjs                   # 規則 JSON 語法與正規表達式驗證器
-            └── verify-audit.mjs                     # 端到端合成測試與 XML 完整性驗證
+            └── verify-audit.mjs                     # 端到端五層與零 ID 洩漏測試 + XML 完整性驗證
 ```
 
 ---
@@ -53,7 +55,7 @@ drawing-audit-rules/
 
 | 模式 | 電腦需具備環境 | 適用任務 | 檢核成果 |
 |---|---|---|---|
-| **Mode A｜Revit 出圖前五層 QA/QC + 技術規則** | Revit + `revit-mcp` + Node.js (v18+)（或免 AI 直裝 Revit 外掛按鈕） | 模型健康與警告、門窗表對帳、視圖樣板與柱位／樓梯標準、索引與視埠重疊，以及**台灣建築技術規則 11 項模組檢討（§32~§167）** | 離線 `qa-report.html` + 6 工作表 `qa-signoff.xlsx`（含 `05_技術規則檢討`）+ `qa-summary.md` |
+| **Mode A｜Revit 出圖前五層 QA/QC + 技術規則** | Revit + `revit-mcp` + Node.js (v18+)（或免 AI 直裝 Revit 外掛按鈕） | 自動反查**樓層／空間房間／軸網交點／圖紙視圖**（預設隱藏 `ElementId`），涵蓋模型健康與警告、門窗表對帳、視圖樣板與柱位／樓梯標準、索引與視埠重疊，以及**台灣建築技術規則 11 項模組檢討（§32~§167）** | 離線 `qa-report.html` + 6 工作表 `qa-signoff.xlsx`（含 `05_技術規則檢討`）+ `qa-summary.md` |
 | **Mode B｜CAD (DWG) vs Revit 結構比對** | 結構模型 + DWG 平面圖（可搭配 `revit-mcp` 或解析腳本） | 座標對位殘差閘門（`≤2mm`）、全圖層防漏盤點、1D 共線梁覆蓋率／偏移／斷面寬／雙層梁、柱切片、全棟錯層 QA、6 大假陽性排除與 `P0~P3` 手動清單 | 量化分區統計總表 + `P0~P3` 分級修正路線圖 |
 | **Mode C｜無 MCP 通用審圖** | **任何電腦皆可用**（免裝 Revit / MCP / Node） | PDF 圖說包、CAD 匯出表、Excel 明細表之人工審查，或直接將規則／提示詞貼入 ChatGPT / Gemini / Claude 對話 | 六維度（`U1~U6`）核對清單與簽核表 |
 
@@ -130,6 +132,9 @@ node ./install/install.mjs --target project --project-path "/path/to/MyProject"
 # 1. 驗證套件內附全部規則 JSON 範本
 node ./skills/drawing-audit-suite/scripts/validate-rules.mjs
 
-# 2. 執行四層檢核合成測試、離線 HTML 安全性檢查與 OOXML .xlsx XML 驗證
+# 2. 執行五層檢核與空間定位合成測試、離線 HTML 安全性與零 ID 洩漏檢查、OOXML .xlsx XML 驗證
 node ./skills/drawing-audit-suite/scripts/verify-audit.mjs
+
+# 3. 執行 Revit C# 外掛離線單元測試（空間定位演算法與匯出器驗證）
+dotnet run --project ./revit-addin/tests/DrawingAudit.Tests/DrawingAudit.Tests.csproj
 ```

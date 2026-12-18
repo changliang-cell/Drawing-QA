@@ -15,6 +15,7 @@
   <ItemGroup>
     <Compile Include="..\..\src\Models\AuditRules.cs" Link="Models\AuditRules.cs" />
     <Compile Include="..\..\src\Models\AuditResult.cs" Link="Models\AuditResult.cs" />
+    <Compile Include="..\..\src\Engine\SpatialMath.cs" Link="Engine\SpatialMath.cs" />
     <Compile Include="..\..\src\Engine\NativeXlsxExporter.cs" Link="Engine\NativeXlsxExporter.cs" />
     <Compile Include="..\..\src\Engine\OfflineHtmlExporter.cs" Link="Engine\OfflineHtmlExporter.cs" />
   </ItemGroup>

@@ -48,7 +48,14 @@
 * `screenshots/`：存放視覺 QC 擷取圖片（檔名 `<SheetNumber>.png`）。
 * `report/`：存放引擎輸出的 `qa-report.html`、`qa-signoff.xlsx`、`qa-summary.md`、`qa-result.json`。
 
-### Step 2：依五層架構採集唯讀資料
+### Step 2：依「空間定位基準＋五層架構」採集唯讀資料
+
+#### Layer 0｜空間定位基準（必採，唯讀）
+為讓報告自動顯示「樓層｜空間房間｜軸網交點｜圖紙視圖名稱」並隱藏生硬元件編號：
+1. `get_all_levels` → `raw/levels.json`
+2. `get_all_grids` → `raw/grids.json`
+3. `get_door_window_coordinates(category: "全部", includeLinks: false, maxCount: 5000)` → `raw/door_window_coords.json`
+4. 對主要樓層呼叫 `get_rooms_by_level(level: "...")` → `raw/rooms_<level>.json`（或彙整 `raw/rooms.json`），必要時搭配 `get_room_info` 彙整為 `raw/room_info.json`。
 
 #### Layer 1｜模型健康狀態
 1. `get_project_info` → `raw/project_info.json`（檢查專案編號、地址、狀態是否仍為佔位文字，對應 `L1-PROJ-INFO`）。
@@ -89,7 +96,17 @@
 
 ---
 
-## 3. 執行檢核引擎與視覺截圖嵌入
+## 3. 異常元件空間反查、執行檢核引擎與視覺截圖嵌入
+
+### Step 2.5：異常元件空間反查（將編號轉為人話位置）
+1. 執行提取腳本取得尚未取得座標的代表性問題元件：
+```bash
+node "<SKILL_DIR>/scripts/extract-unresolved-ids.mjs" \
+  --input "<runDir>/raw" \
+  --rules "<RULES_JSON_PATH>" \
+  --out "<runDir>/raw/unresolved_ids.json"
+```
+2. 依清單循序呼叫唯讀 `get_element_info(elementId)` 與 `get_element_geometry(elementId, geometryType: "boundingbox")`，合併儲存為 `raw/element_locations.json`。
 
 ### Step 3：執行離線引擎
 ```bash
@@ -98,6 +115,7 @@ node "<SKILL_DIR>/scripts/audit-engine.mjs" \
   --rules "<RULES_JSON_PATH>" \
   --out "<runDir>/report"
 ```
+（預設完全隱藏 `ElementId` / `ViewId`，僅顯示樓層、空間／房間與軸網位置；若工程除錯需額外顯示編號，可加上 `--show-ids`。）
 
 ### Step 4：關鍵問題圖紙視覺快照嵌入
 1. 依 `qa-result.json` 挑出 `BLOCKER` 最多、視埠嚴重重疊或圖例／詳圖疑慮最高的圖紙（建議前 3~5 張）。
@@ -110,10 +128,10 @@ node "<SKILL_DIR>/scripts/audit-engine.mjs" \
 
 | 產出檔案 | 內容與用途 |
 |---|---|
-| **`qa-report.html`** | 100% 離線單檔互動式儀表板（零外部 CDN），支援圖號 / `ElementId` / 規則 ID 即時搜尋、嚴重度與層級篩選、技術規則條文分頁、點選複製 ID 回 Revit 選取及視覺截圖檢視 |
-| **`qa-signoff.xlsx`** | 零相依原生 OOXML 六工作表簽核追蹤簿：`00_總覽摘要`、`01_待修正清單_全表`、`02_圖紙清單檢核`、`03_門窗表對帳`、`04_模型警告與法規`、`05_技術規則檢討` |
-| **`qa-summary.md`** | 文字版檢核結論、技術規則條文摘要與前 15 項 Blocker 摘要，適合直接貼入工務群組或會議紀錄 |
-| **`qa-result.json`** | 完整結構化檢核資料，供後續自動化修復腳本或跨版次比較使用 |
+| **`qa-report.html`** | 100% 離線單檔互動式儀表板（零外部 CDN），支援依**樓層、空間／房間、軸網、圖號、門窗號**搜尋與篩選、預設隱藏元件編號，含技術規則條文分頁與視覺截圖檢視 |
+| **`qa-signoff.xlsx`** | 零相依原生 OOXML 六工作表簽核追蹤簿：`00_總覽摘要`、`01_待修正清單_全表`、`02_圖紙清單檢核`、`03_門窗表對帳`、`04_模型警告與法規`、`05_技術規則檢討`（全面改以樓層／空間／軸網呈現位置） |
+| **`qa-summary.md`** | 人話空間定位摘要、技術規則條文摘要與前 15 項 Blocker 摘要，適合直接貼入工務群組或會議紀錄 |
+| **`qa-result.json`** | 完整結構化檢核資料（內部仍保留 `elementId` / `viewId` 供後續自動化修復腳本使用） |
 
 ---
 

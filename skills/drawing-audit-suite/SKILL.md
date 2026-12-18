@@ -25,11 +25,13 @@ description: >-
 | **Mode C｜無 MCP 通用審圖（PDF / CAD / Excel / 人工）** | [04-universal-drawing-checklist.md](./references/04-universal-drawing-checklist.md) | 通用六維度檢核表與對話提示詞範本 |
 
 ### 內附零相依 Node.js 工具（位於 `./scripts/`）
-* [audit-engine.mjs](./scripts/audit-engine.mjs)：五層 QA/QC 與技術規則主檢核引擎（僅用 Node 內建模組）。
-* [html-reporter.mjs](./scripts/html-reporter.mjs)：產出 100% 離線單檔互動儀表板 `qa-report.html`。
+* [spatial-resolver.mjs](./scripts/spatial-resolver.mjs)：樓層、多區/斜向軸網有限線段距離、房間邊界與元件資訊空間解析器。
+* [extract-unresolved-ids.mjs](./scripts/extract-unresolved-ids.mjs)：待空間反查之異常元件 ID 精簡提取工具。
+* [audit-engine.mjs](./scripts/audit-engine.mjs)：五層 QA/QC 與技術規則主檢核引擎（預設將問題轉譯為人話空間位置並隱藏 ElementId，可選 `--show-ids`）。
+* [html-reporter.mjs](./scripts/html-reporter.mjs)：產出 100% 離線單檔互動儀表板 `qa-report.html`（支援樓層／空間／軸網篩選與搜尋）。
 * [xlsx-writer.mjs](./scripts/xlsx-writer.mjs)：產出 6 工作表 OOXML `.xlsx` 簽核追蹤表 `qa-signoff.xlsx`（含 `05_技術規則檢討`）。
 * [validate-rules.mjs](./scripts/validate-rules.mjs)：規則 JSON 語法、必要欄位與正規表達式驗證器。
-* [verify-audit.mjs](./scripts/verify-audit.mjs)：引擎端到端合成測試與 HTML / `.xlsx` XML 完整性驗證。
+* [verify-audit.mjs](./scripts/verify-audit.mjs)：引擎端到端合成測試、空間定位與無 ID 洩漏及 XML 完整性驗證。
 
 ---
 
@@ -51,7 +53,7 @@ description: >-
 3. 若使用預設範本，請先對照模型實況（如 `get_project_info`、`get_titleblocks`、`get_all_levels`、`get_view_templates`）向使用者確認圖框名稱、圖號前綴與需檢查之法規樓層，再行採樣。
 
 ### Step 3：唯讀採集資料（禁止修改或存檔）
-* **Mode A**：依 [01-revit-pre-issue-qa.md](./references/01-revit-pre-issue-qa.md) 建立 `<runDir>/raw/`、`raw/template_checks/`、`screenshots/`、`report/`，循序採樣四層 JSON，重型法規／幾何呼叫禁止並發，`audit_drawing_issue` 必傳含連字號前綴（如 `"AR1-"`）。
+* **Mode A**：依 [01-revit-pre-issue-qa.md](./references/01-revit-pre-issue-qa.md) 建立 `<runDir>/raw/`、`raw/template_checks/`、`screenshots/`、`report/`，先採 **Layer 0 空間定位基準**（樓層、軸網、房間與門窗座標），再循序採樣五層 JSON 與執行 `extract-unresolved-ids.mjs` 補齊 `element_locations.json`，重型法規／幾何呼叫禁止並發，`audit_drawing_issue` 必傳含連字號前綴（如 `"AR1-"`）。
 * **Mode B**：依 [03-cad-revit-structural-audit.md](./references/03-cad-revit-structural-audit.md) 取得全棟快照與 100% 構件歸戶、以網格校正座標（殘差 `≤ 2.0 mm`；`> 5.0 mm` 中止）並完整掃描 DWG 圖層。
 * **Mode C**：依 [04-universal-drawing-checklist.md](./references/04-universal-drawing-checklist.md) 取得圖號目錄、平面／立剖／詳圖與明細表進行六維度交互勾稽。
 

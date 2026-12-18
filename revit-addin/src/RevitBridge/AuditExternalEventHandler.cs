@@ -131,7 +131,7 @@ namespace DrawingAudit.RevitBridge
             ViewSheet vs = doc.GetElement(RevitCompat.ToElementId(req.SheetId)) as ViewSheet;
             if (vs == null)
             {
-                PostStatus(req, "找不到圖紙（ID：" + req.SheetId + "）。");
+                PostStatus(req, "找不到對應圖紙。");
                 return;
             }
             uiDoc.ActiveView = vs;
@@ -173,11 +173,11 @@ namespace DrawingAudit.RevitBridge
                 uiDoc.Selection.SetElementIds(validIds);
                 try { uiDoc.ShowElements(validIds); }
                 catch { /* elements without geometry in active view may only be selected */ }
-                PostStatus(req, "已於 Revit 選取並定位 " + validIds.Count + " 個元素（ID：" + string.Join(", ", validIds.Take(5).Select(x => x.GetIdVal())) + "）。");
+                PostStatus(req, "已於 Revit 選取並定位 " + validIds.Count + " 個元素。");
             }
             else if (switchViewId > 0)
             {
-                PostStatus(req, "已切換至目標視圖／圖紙（ID：" + switchViewId + "）。");
+                PostStatus(req, "已切換至目標視圖／圖紙。");
             }
             else
             {

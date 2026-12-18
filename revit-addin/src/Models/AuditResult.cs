@@ -37,6 +37,27 @@ namespace DrawingAudit.Models
         [JsonProperty("sheetNumber")]
         public string SheetNumber { get; set; } = "";
 
+        [JsonProperty("sheetName")]
+        public string SheetName { get; set; } = "";
+
+        [JsonProperty("viewName")]
+        public string ViewName { get; set; } = "";
+
+        [JsonProperty("level")]
+        public string Level { get; set; } = "";
+
+        [JsonProperty("roomName")]
+        public string RoomName { get; set; } = "";
+
+        [JsonProperty("gridRef")]
+        public string GridRef { get; set; } = "";
+
+        [JsonProperty("location")]
+        public string Location { get; set; } = "";
+
+        [JsonProperty("elementDesc")]
+        public string ElementDesc { get; set; } = "";
+
         [JsonProperty("sheetId")]
         public long SheetId { get; set; }
 
@@ -63,6 +84,20 @@ namespace DrawingAudit.Models
 
         [JsonIgnore]
         public string ViewIdDisplay => ViewId > 0 ? ViewId.ToString() : "";
+
+        [JsonIgnore]
+        public string SheetAndViewDisplay
+        {
+            get
+            {
+                if (!string.IsNullOrEmpty(SheetName) && !string.IsNullOrEmpty(ViewName))
+                    return SheetName + "｜" + ViewName;
+                if (!string.IsNullOrEmpty(SheetName)) return SheetName;
+                if (!string.IsNullOrEmpty(ViewName)) return ViewName;
+                if (!string.IsNullOrEmpty(SheetNumber)) return SheetNumber;
+                return "全案模型";
+            }
+        }
     }
 
     public class SheetMatrixRow
@@ -151,9 +186,17 @@ namespace DrawingAudit.Models
         [JsonProperty("sampleElementIds")]
         public List<long> SampleElementIds { get; set; } = new List<long>();
 
+        [JsonProperty("sampleLocations")]
+        public List<string> SampleLocations { get; set; } = new List<string>();
+
         [JsonIgnore]
         public string SampleIdsText => SampleElementIds != null && SampleElementIds.Count > 0
             ? string.Join(", ", SampleElementIds)
+            : "";
+
+        [JsonIgnore]
+        public string SampleLocationsText => SampleLocations != null && SampleLocations.Count > 0
+            ? string.Join("；", SampleLocations)
             : "";
     }
 
@@ -171,10 +214,18 @@ namespace DrawingAudit.Models
         [JsonProperty("sampleElementIds")]
         public List<long> SampleElementIds { get; set; } = new List<long>();
 
+        [JsonProperty("sampleLocations")]
+        public List<string> SampleLocations { get; set; } = new List<string>();
+
         [JsonIgnore]
         public string SampleIdsText => SampleElementIds != null && SampleElementIds.Count > 0
             ? string.Join(", ", SampleElementIds)
             : "";
+
+        [JsonIgnore]
+        public string SampleLocationsText => SampleLocations != null && SampleLocations.Count > 0
+            ? string.Join("；", SampleLocations)
+            : ("尚未反查空間位置（共 " + Count + " 處）");
     }
 
     public class DoorWindowAuditRow
@@ -199,6 +250,9 @@ namespace DrawingAudit.Models
 
         [JsonProperty("elementId")]
         public string ElementId { get; set; } = "";
+
+        [JsonProperty("location")]
+        public string Location { get; set; } = "";
 
         [JsonProperty("detail")]
         public string Detail { get; set; } = "";
@@ -265,6 +319,9 @@ namespace DrawingAudit.Models
 
         [JsonProperty("occupancyProfile")]
         public string OccupancyProfile { get; set; } = "";
+
+        [JsonProperty("spatialSummary")]
+        public string SpatialSummary { get; set; } = "";
 
         [JsonProperty("moduleStatus")]
         public List<ModuleStatusRow> ModuleStatus { get; set; } = new List<ModuleStatusRow>();

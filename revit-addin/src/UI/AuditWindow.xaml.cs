@@ -212,7 +212,8 @@ namespace DrawingAudit.UI
                 ? ("共 " + codeTotal + " 項・人工確認 " + res.Summary.BuildingCodeManual + " 項")
                 : "未啟用 L5 檢核";
             TxtCodeOccupancyInfo.Text = "適用用途類組：" + (string.IsNullOrEmpty(res.Meta.OccupancyProfile) ? "依規則檔" : res.Meta.OccupancyProfile);
-            TxtLinkedModels.Text = "連結模型：" + (string.IsNullOrEmpty(res.Meta.LinkedModelSummary) ? "無" : res.Meta.LinkedModelSummary);
+            TxtLinkedModels.Text = "連結模型：" + (string.IsNullOrEmpty(res.Meta.LinkedModelSummary) ? "無" : res.Meta.LinkedModelSummary)
+                + (string.IsNullOrEmpty(res.Meta.SpatialSummary) ? "" : (" ｜ 空間索引：" + res.Meta.SpatialSummary));
 
             // Populate Layer filter dropdown
             CboLayerFilter.SelectionChanged -= IssueFilterChanged;
@@ -224,6 +225,23 @@ namespace DrawingAudit.UI
             }
             CboLayerFilter.SelectedIndex = 0;
             CboLayerFilter.SelectionChanged += IssueFilterChanged;
+
+            // Populate Level filter dropdown
+            CboLevelFilter.SelectionChanged -= IssueFilterChanged;
+            CboLevelFilter.Items.Clear();
+            CboLevelFilter.Items.Add("全部樓層");
+            List<string> levelList = res.Issues
+                .Select(i => i.Level)
+                .Where(l => !string.IsNullOrWhiteSpace(l))
+                .Distinct()
+                .ToList();
+            levelList.Sort(SpatialMath.CompareNatural);
+            foreach (string lv in levelList)
+            {
+                CboLevelFilter.Items.Add(lv);
+            }
+            CboLevelFilter.SelectedIndex = 0;
+            CboLevelFilter.SelectionChanged += IssueFilterChanged;
 
             ApplyIssueFilter();
             ApplyCodeFilter();
@@ -252,6 +270,8 @@ namespace DrawingAudit.UI
             bool incI = ChkSevInfo.IsChecked == true;
             string layerFilter = CboLayerFilter.SelectedItem as string;
             if (layerFilter == "全部檢核層") layerFilter = null;
+            string levelFilter = CboLevelFilter.SelectedItem as string;
+            if (levelFilter == "全部樓層") levelFilter = null;
 
             List<AuditIssue> filtered = _currentResult.Issues.Where(it =>
             {
@@ -259,11 +279,18 @@ namespace DrawingAudit.UI
                 if (it.Severity == "WARNING" && !incW) return false;
                 if (it.Severity == "INFO" && !incI) return false;
                 if (!string.IsNullOrEmpty(layerFilter) && it.Layer != layerFilter) return false;
+                if (!string.IsNullOrEmpty(levelFilter) && !string.Equals(it.Level, levelFilter, StringComparison.Ordinal)) return false;
                 if (!string.IsNullOrEmpty(q))
                 {
                     bool hit = (it.Id ?? "").IndexOf(q, StringComparison.OrdinalIgnoreCase) >= 0
                             || (it.SheetNumber ?? "").IndexOf(q, StringComparison.OrdinalIgnoreCase) >= 0
-                            || (it.ElementIdText ?? "").IndexOf(q, StringComparison.OrdinalIgnoreCase) >= 0
+                            || (it.SheetName ?? "").IndexOf(q, StringComparison.OrdinalIgnoreCase) >= 0
+                            || (it.ViewName ?? "").IndexOf(q, StringComparison.OrdinalIgnoreCase) >= 0
+                            || (it.Level ?? "").IndexOf(q, StringComparison.OrdinalIgnoreCase) >= 0
+                            || (it.RoomName ?? "").IndexOf(q, StringComparison.OrdinalIgnoreCase) >= 0
+                            || (it.GridRef ?? "").IndexOf(q, StringComparison.OrdinalIgnoreCase) >= 0
+                            || (it.Location ?? "").IndexOf(q, StringComparison.OrdinalIgnoreCase) >= 0
+                            || (it.ElementDesc ?? "").IndexOf(q, StringComparison.OrdinalIgnoreCase) >= 0
                             || (it.RuleId ?? "").IndexOf(q, StringComparison.OrdinalIgnoreCase) >= 0
                             || (it.Summary ?? "").IndexOf(q, StringComparison.OrdinalIgnoreCase) >= 0
                             || (it.Detail ?? "").IndexOf(q, StringComparison.OrdinalIgnoreCase) >= 0;
@@ -307,7 +334,8 @@ namespace DrawingAudit.UI
                             || (c.Category ?? "").IndexOf(q, StringComparison.OrdinalIgnoreCase) >= 0
                             || (c.Title ?? "").IndexOf(q, StringComparison.OrdinalIgnoreCase) >= 0
                             || (c.Summary ?? "").IndexOf(q, StringComparison.OrdinalIgnoreCase) >= 0
-                            || (c.Detail ?? "").IndexOf(q, StringComparison.OrdinalIgnoreCase) >= 0;
+                            || (c.Detail ?? "").IndexOf(q, StringComparison.OrdinalIgnoreCase) >= 0
+                            || (c.SampleLocationsText ?? "").IndexOf(q, StringComparison.OrdinalIgnoreCase) >= 0;
                     if (!hit) return false;
                 }
                 return true;
@@ -440,20 +468,25 @@ namespace DrawingAudit.UI
         private void BtnLocateElement_Click(object sender, RoutedEventArgs e) => LocateSelectedIssue();
         private void GridIssues_MouseDoubleClick(object sender, MouseButtonEventArgs e) => LocateSelectedIssue();
 
-        private void BtnCopyId_Click(object sender, RoutedEventArgs e)
+        private void BtnCopyLocation_Click(object sender, RoutedEventArgs e)
         {
             AuditIssue issue = GridIssues.SelectedItem as AuditIssue;
-            if (issue == null) return;
-            string txt = !string.IsNullOrWhiteSpace(issue.ElementIdText)
-                ? issue.ElementIdText
-                : (issue.PrimaryElementId > 0 ? issue.PrimaryElementId.ToString() : "");
-            if (string.IsNullOrEmpty(txt))
+            if (issue == null)
             {
-                TxtStatus.Text = "選取列沒有 ElementId 可複製。";
+                TxtStatus.Text = "請先選取一筆問題列。";
+                return;
+            }
+            string loc = !string.IsNullOrWhiteSpace(issue.Location) ? issue.Location : issue.SheetAndViewDisplay;
+            string txt = string.IsNullOrWhiteSpace(loc)
+                ? (issue.Summary ?? "")
+                : (loc + " — " + (issue.Summary ?? ""));
+            if (string.IsNullOrWhiteSpace(txt))
+            {
+                TxtStatus.Text = "選取列沒有位置資訊可複製。";
                 return;
             }
             Clipboard.SetText(txt);
-            TxtStatus.Text = "已複製至剪貼簿：" + txt;
+            TxtStatus.Text = "已複製位置描述至剪貼簿：" + loc;
         }
 
         private void OpenSelectedSheet()

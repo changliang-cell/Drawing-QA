@@ -12,21 +12,38 @@ function safeJsonEmbed(obj) {
 
 /**
  * Render a zero-dependency offline HTML QA Dashboard.
+ * By default (`showIds = false`), omits raw ElementId / ViewId from all embedded data and tables,
+ * presenting human-readable spatial locations (樓層／空間／軸網／圖紙視圖) instead.
  * @param {object} auditResult
  * @param {Array<{sheetNumber: string, viewName?: string, caption?: string, dataUri?: string, fileName?: string}>} screenshots
+ * @param {{ showIds?: boolean }} options
  */
-export function renderHtmlReport(auditResult, screenshots = []) {
+export function renderHtmlReport(auditResult, screenshots = [], options = {}) {
+  const showIds = Boolean(options.showIds);
   const { meta, summary, layerStats, seriesStats, issues, sheetMatrix, modelWarnings, regulatory, buildingCodeChecks = [] } = auditResult;
+
+  const sanitizedIssues = showIds
+    ? issues
+    : issues.map(({ elementId, viewId, ...rest }) => rest);
+
+  const sanitizedWarnings = showIds
+    ? modelWarnings
+    : (modelWarnings || []).map(({ sampleElementIds, ...rest }) => rest);
+
+  const sanitizedCodeChecks = showIds
+    ? buildingCodeChecks
+    : (buildingCodeChecks || []).map(({ sampleElementIds, ...rest }) => rest);
+
   const embeddedData = safeJsonEmbed({
     meta,
     summary,
     layerStats,
     seriesStats,
-    issues,
+    issues: sanitizedIssues,
     sheetMatrix,
-    modelWarnings,
+    modelWarnings: sanitizedWarnings,
     regulatory,
-    buildingCodeChecks,
+    buildingCodeChecks: sanitizedCodeChecks,
     screenshots,
   });
 
@@ -36,6 +53,8 @@ export function renderHtmlReport(auditResult, screenshots = []) {
   const statusClass = summary.blockerCount > 0
     ? 'pill-blocker'
     : (summary.warningCount > 0 ? 'pill-warning' : 'pill-pass');
+
+  const sp = meta.spatialStats || {};
 
   return `<!DOCTYPE html>
 <html lang="zh-Hant">
@@ -232,6 +251,9 @@ export function renderHtmlReport(auditResult, screenshots = []) {
     }
     tr:hover td { background: #f8fafc; }
     .mono { font-family: ui-monospace, SFMono-Regular, Consolas, monospace; font-size: 12px; }
+    .loc-badge { font-weight: 600; color: #0f172a; }
+    .loc-list { margin: 0; padding-left: 16px; font-size: 12px; }
+    .loc-list li { margin-bottom: 2px; }
     .copy-btn {
       border: 1px solid #cbd5e1;
       background: #f8fafc;
@@ -277,6 +299,7 @@ export function renderHtmlReport(auditResult, screenshots = []) {
         <span>規則檔：<strong>${escapeHtml(meta.profileName)}</strong></span>
         <span>用途類組：<strong>${escapeHtml(meta.occupancyProfile || '依規則檔預設')}</strong></span>
         <span>目標圖紙：<strong>${summary.targetSheetCount} 張</strong></span>
+        <span>空間定位：<strong>樓層 ${sp.levelsCount ?? 0} / 軸網 ${sp.gridsCount ?? 0} / 房間 ${sp.roomsCount ?? 0}</strong></span>
         <span>產出時間：${escapeHtml(meta.generatedAt)}</span>
         <span>連結模型：${escapeHtml(meta.linkedModelSummary || '無')}</span>
       </div>
@@ -318,7 +341,7 @@ export function renderHtmlReport(auditResult, screenshots = []) {
     </div>
     <div class="kpi-card">
       <div class="kpi-title">建築技術規則檢討 (L5)</div>
-      <div class="kpi-val" style="color:#4338ca">${summary.buildingCodePassed ?? 0} / ${buildingCodeChecks.length}</div>
+      <div class="kpi-val" style="color:#4338ca">${summary.buildingCodePassed ?? 0} / ${sanitizedCodeChecks.length}</div>
       <div class="kpi-sub">異常 ${(summary.buildingCodeBlockers ?? 0) + (summary.buildingCodeWarnings ?? 0)} 項・人工 ${summary.buildingCodeManual ?? 0} 項</div>
     </div>
   </div>
@@ -336,7 +359,7 @@ export function renderHtmlReport(auditResult, screenshots = []) {
 
   <div class="tabs">
     <button class="tab-btn active" data-tab="issues">待修正清單 (<span id="issueCountBadge">0</span>)</button>
-    <button class="tab-btn" data-tab="code">技術規則檢討 (${buildingCodeChecks.length})</button>
+    <button class="tab-btn" data-tab="code">技術規則檢討 (${sanitizedCodeChecks.length})</button>
     <button class="tab-btn" data-tab="sheets">圖紙逐張矩陣 (${sheetMatrix.length})</button>
     <button class="tab-btn" data-tab="health">法規與模型健康</button>
     <button class="tab-btn" data-tab="visual">視覺檢核快照 (${screenshots.length})</button>
@@ -344,10 +367,11 @@ export function renderHtmlReport(auditResult, screenshots = []) {
 
   <div id="tab-issues" class="tab-pane active">
     <div class="toolbar">
-      <input type="text" id="searchInput" placeholder="搜尋圖號 (例：AR5-01 / A2-01)、ElementId、門窗號 (D1/W1)、規則或關鍵字...">
+      <input type="text" id="searchInput" placeholder="搜尋樓層 (B1FL)、空間/房間、軸網 (X2-Ya3)、圖號 (AR5-01 / A2-01)、門窗號或關鍵字...">
       <button class="chip-btn active" data-sev="BLOCKER">BLOCKER</button>
       <button class="chip-btn active" data-sev="WARNING">WARNING</button>
       <button class="chip-btn active" data-sev="INFO">INFO</button>
+      <select id="levelFilter"><option value="">全部樓層</option></select>
       <select id="layerFilter"><option value="">全部檢核層</option></select>
       <select id="seriesFilter"><option value="">全部圖紙系列</option></select>
     </div>
@@ -358,9 +382,9 @@ export function renderHtmlReport(auditResult, screenshots = []) {
             <th data-sort="id">編號</th>
             <th data-sort="severity">等級</th>
             <th data-sort="layer">檢核層</th>
-            <th data-sort="series">系列</th>
-            <th data-sort="sheetNumber">圖號</th>
-            <th data-sort="elementId">ViewId / ElementId</th>
+            <th data-sort="sheetNumber">圖號／圖名</th>
+            <th data-sort="location">所在位置（樓層／空間／軸網）</th>
+            ${showIds ? '<th data-sort="elementId">圖元編號</th>' : ''}
             <th>問題摘要與詳細說明</th>
             <th>建議處置</th>
           </tr>
@@ -372,7 +396,7 @@ export function renderHtmlReport(auditResult, screenshots = []) {
 
   <div id="tab-code" class="tab-pane">
     <div class="toolbar">
-      <input type="text" id="codeSearch" placeholder="搜尋條文 (§32/§33/§41/§101/§167)、類別或摘要...">
+      <input type="text" id="codeSearch" placeholder="搜尋條文 (§32/§33/§41/§101/§167)、樓層空間、類別或摘要...">
       <select id="codeStatusFilter">
         <option value="">全部狀態</option>
         <option value="BLOCKER">僅看 BLOCKER</option>
@@ -392,7 +416,7 @@ export function renderHtmlReport(auditResult, screenshots = []) {
             <th>檢核 / 異常</th>
             <th>法定門檻</th>
             <th>實測摘要與明細</th>
-            <th>範例 ElementId</th>
+            <th>${showIds ? '代表位置與編號' : '代表位置（樓層／空間／軸網）'}</th>
           </tr>
         </thead>
         <tbody id="codeTbody"></tbody>
@@ -441,7 +465,7 @@ export function renderHtmlReport(auditResult, screenshots = []) {
               <th>分級</th>
               <th>數量</th>
               <th>警告訊息</th>
-              <th>範例 ElementId（可複製至 Revit 選取）</th>
+              <th>${showIds ? '代表位置與編號' : '代表位置（樓層／空間／軸網／元件）'}</th>
             </tr>
           </thead>
           <tbody id="warningsTbody"></tbody>
@@ -455,11 +479,12 @@ export function renderHtmlReport(auditResult, screenshots = []) {
   </div>
 </div>
 
-<div class="toast" id="toast">已複製</div>
+${showIds ? '<div class="toast" id="toast">已複製</div>' : ''}
 
 <script id="qa-data" type="application/json">${embeddedData}</script>
 <script>
 (function() {
+  const SHOW_IDS = ${showIds ? 'true' : 'false'};
   const DATA = JSON.parse(document.getElementById('qa-data').textContent);
 
   function esc(s) {
@@ -470,22 +495,24 @@ export function renderHtmlReport(auditResult, screenshots = []) {
     const cls = u === 'BLOCKER' ? 'pill-blocker' : (u === 'WARNING' ? 'pill-warning' : (u === 'PASS' ? 'pill-pass' : (u === 'MANUAL' ? 'pill-manual' : 'pill-info')));
     return '<span class="pill ' + cls + '">' + esc(u) + '</span>';
   }
-  function showToast(msg) {
-    const t = document.getElementById('toast');
-    t.textContent = msg;
-    t.style.display = 'block';
-    clearTimeout(window.__toastTimer);
-    window.__toastTimer = setTimeout(() => { t.style.display = 'none'; }, 1800);
+  if (SHOW_IDS) {
+    window.copyText = function(txt) {
+      const t = document.getElementById('toast');
+      const show = (msg) => {
+        if (!t) return;
+        t.textContent = msg;
+        t.style.display = 'block';
+        clearTimeout(window.__toastTimer);
+        window.__toastTimer = setTimeout(() => { t.style.display = 'none'; }, 1800);
+      };
+      if (navigator.clipboard && navigator.clipboard.writeText) {
+        navigator.clipboard.writeText(txt).then(() => show('已複製：' + txt));
+      } else {
+        show('編號：' + txt);
+      }
+    };
   }
-  window.copyText = function(txt) {
-    if (navigator.clipboard && navigator.clipboard.writeText) {
-      navigator.clipboard.writeText(txt).then(() => showToast('已複製：' + txt));
-    } else {
-      showToast('ElementId：' + txt);
-    }
-  };
 
-  // Render stacked bars
   function renderBars(containerId, items) {
     const el = document.getElementById(containerId);
     const maxVal = Math.max(1, ...items.map(x => x.blocker + x.warning + x.info));
@@ -506,7 +533,6 @@ export function renderHtmlReport(auditResult, screenshots = []) {
   renderBars('layerChart', DATA.layerStats);
   renderBars('seriesChart', DATA.seriesStats);
 
-  // Tabs
   document.querySelectorAll('.tab-btn').forEach(btn => {
     btn.addEventListener('click', () => {
       document.querySelectorAll('.tab-btn').forEach(b => b.classList.remove('active'));
@@ -516,9 +542,12 @@ export function renderHtmlReport(auditResult, screenshots = []) {
     });
   });
 
-  // Filters for Issues
+  const levelSel = document.getElementById('levelFilter');
   const layerSel = document.getElementById('layerFilter');
   const seriesSel = document.getElementById('seriesFilter');
+  [...new Set(DATA.issues.map(i => i.level).filter(Boolean))].sort((a, b) => a.localeCompare(b, 'en', { numeric: true })).forEach(lvl => {
+    const o = document.createElement('option'); o.value = lvl; o.textContent = lvl; levelSel.appendChild(o);
+  });
   [...new Set(DATA.issues.map(i => i.layer))].forEach(l => {
     const o = document.createElement('option'); o.value = l; o.textContent = l; layerSel.appendChild(o);
   });
@@ -536,6 +565,7 @@ export function renderHtmlReport(auditResult, screenshots = []) {
     });
   });
   document.getElementById('searchInput').addEventListener('input', renderIssues);
+  levelSel.addEventListener('change', renderIssues);
   layerSel.addEventListener('change', renderIssues);
   seriesSel.addEventListener('change', renderIssues);
 
@@ -551,15 +581,22 @@ export function renderHtmlReport(auditResult, screenshots = []) {
 
   function renderIssues() {
     const q = document.getElementById('searchInput').value.trim().toLowerCase();
+    const lvlf = levelSel.value;
     const lf = layerSel.value;
     const sf = seriesSel.value;
     const filtered = DATA.issues.filter(it => {
       if (!activeSev.has(it.severity)) return false;
+      if (lvlf && it.level !== lvlf) return false;
       if (lf && it.layer !== lf) return false;
       if (sf && it.series !== sf) return false;
       if (q) {
-        const hay = [it.id, it.sheetNumber, it.viewId, it.elementId, it.ruleId, it.summary, it.detail].join(' ').toLowerCase();
-        if (!hay.includes(q)) return false;
+        const hayFields = [
+          it.id, it.sheetNumber, it.sheetName, it.viewName, it.level,
+          it.roomName, it.gridRef, it.location, it.elementDesc,
+          it.ruleId, it.summary, it.detail,
+        ];
+        if (SHOW_IDS) hayFields.push(it.viewId, it.elementId);
+        if (!hayFields.join(' ').toLowerCase().includes(q)) return false;
       }
       return true;
     }).sort((a, b) => {
@@ -571,16 +608,30 @@ export function renderHtmlReport(auditResult, screenshots = []) {
     document.getElementById('issueCountBadge').textContent = filtered.length;
     const tbody = document.getElementById('issuesTbody');
     tbody.innerHTML = filtered.slice(0, 1000).map(it => {
-      const ids = [];
-      if (it.viewId) ids.push('View:' + esc(it.viewId));
-      if (it.elementId) ids.push('Elem:' + esc(it.elementId) + '<button class="copy-btn" onclick="copyText(\\'' + esc(it.elementId) + '\\')">複製</button>');
+      const sheetCell = it.sheetNumber
+        ? '<div class="mono"><strong>' + esc(it.sheetNumber) + '</strong></div>' + (it.sheetName ? '<div class="muted" style="font-size:12px">' + esc(it.sheetName) + '</div>' : '')
+        : '<span class="muted">全案模型</span>';
+
+      const locText = it.location || '-';
+      const viewSub = (it.viewName && !locText.includes(it.viewName))
+        ? '<div class="muted" style="font-size:12px;margin-top:2px">視圖：' + esc(it.viewName) + '</div>'
+        : '';
+
+      let idColHtml = '';
+      if (SHOW_IDS) {
+        const ids = [];
+        if (it.viewId) ids.push('View:' + esc(it.viewId));
+        if (it.elementId) ids.push('Elem:' + esc(it.elementId) + '<button class="copy-btn" onclick="copyText(\\'' + esc(it.elementId) + '\\')">複製</button>');
+        idColHtml = '<td class="mono">' + (ids.join('<br>') || '-') + '</td>';
+      }
+
       return '<tr>' +
         '<td class="mono">' + esc(it.id) + '</td>' +
         '<td>' + sevPill(it.severity) + '</td>' +
         '<td>' + esc(it.layer) + '</td>' +
-        '<td class="mono">' + esc(it.series) + '</td>' +
-        '<td class="mono"><strong>' + esc(it.sheetNumber || '-') + '</strong></td>' +
-        '<td class="mono">' + (ids.join('<br>') || '-') + '</td>' +
+        '<td>' + sheetCell + '</td>' +
+        '<td><div class="loc-badge">' + esc(locText) + '</div>' + viewSub + '</td>' +
+        idColHtml +
         '<td><strong>' + esc(it.summary) + '</strong><div class="muted" style="font-size:12px;margin-top:3px">' + esc(it.detail) + '</div></td>' +
         '<td style="font-size:12px">' + esc(it.recommendedAction) + '</td>' +
       '</tr>';
@@ -588,7 +639,6 @@ export function renderHtmlReport(auditResult, screenshots = []) {
   }
   renderIssues();
 
-  // Sheet matrix
   function renderSheets() {
     const q = document.getElementById('sheetSearch').value.trim().toLowerCase();
     const st = document.getElementById('sheetStatusFilter').value;
@@ -613,7 +663,6 @@ export function renderHtmlReport(auditResult, screenshots = []) {
   document.getElementById('sheetStatusFilter').addEventListener('change', renderSheets);
   renderSheets();
 
-  // Regulatory cards & warnings
   document.getElementById('regCards').innerHTML = (DATA.regulatory || []).map(r =>
     '<div class="kpi-card">' +
       '<div style="display:flex;justify-content:space-between;align-items:center">' +
@@ -625,18 +674,23 @@ export function renderHtmlReport(auditResult, screenshots = []) {
   ).join('');
 
   document.getElementById('warningsTbody').innerHTML = (DATA.modelWarnings || []).map(w => {
-    const sampleButtons = (w.sampleElementIds || []).slice(0, 6).map(id =>
-      '<span class="mono">' + esc(id) + '</span><button class="copy-btn" onclick="copyText(\\'' + esc(id) + '\\')">複製</button>'
-    ).join(' ');
+    const locs = Array.isArray(w.sampleLocations) ? w.sampleLocations : [];
+    let locHtml = locs.length
+      ? '<ul class="loc-list">' + locs.slice(0, 6).map(l => '<li>' + esc(l) + '</li>').join('') + '</ul>'
+      : '<span class="muted">尚未反查空間位置（共 ' + w.count + ' 處）</span>';
+    if (SHOW_IDS && Array.isArray(w.sampleElementIds) && w.sampleElementIds.length) {
+      locHtml += '<div style="margin-top:4px">' + w.sampleElementIds.slice(0, 6).map(id =>
+        '<span class="mono">' + esc(id) + '</span><button class="copy-btn" onclick="copyText(\\'' + esc(id) + '\\')">複製</button>'
+      ).join(' ') + '</div>';
+    }
     return '<tr>' +
       '<td>' + sevPill(w.severity) + '</td>' +
       '<td class="mono"><strong>' + w.count + '</strong></td>' +
       '<td>' + esc(w.message) + '</td>' +
-      '<td>' + sampleButtons + '</td>' +
+      '<td>' + locHtml + '</td>' +
     '</tr>';
   }).join('');
 
-  // Visual QC Gallery
   const vg = document.getElementById('visualGallery');
   if (!DATA.screenshots || DATA.screenshots.length === 0) {
     vg.innerHTML = '<div class="panel muted">本次尚未嵌入視覺截圖；可使用 <code>capture_view_image</code> 擷取異常圖紙後加上 <code>--screenshots</code> 參數產生預覽。</div>';
@@ -656,15 +710,21 @@ export function renderHtmlReport(auditResult, screenshots = []) {
     const rows = (DATA.buildingCodeChecks || []).filter(c => {
       if (st && c.status !== st) return false;
       if (q) {
-        const hay = [c.article, c.category, c.title, c.threshold, c.summary, c.detail].join(' ').toLowerCase();
+        const hay = [c.article, c.category, c.title, c.threshold, c.summary, c.detail, (c.sampleLocations || []).join(' ')].join(' ').toLowerCase();
         if (!hay.includes(q)) return false;
       }
       return true;
     });
     document.getElementById('codeTbody').innerHTML = rows.map(c => {
-      const sampleBtns = (c.sampleElementIds || []).slice(0, 5).map(id =>
-        '<span class="mono">' + esc(id) + '</span><button class="copy-btn" onclick="copyText(\\'' + esc(id) + '\\')">複製</button>'
-      ).join(' ');
+      const locs = Array.isArray(c.sampleLocations) ? c.sampleLocations : [];
+      let locHtml = locs.length
+        ? '<ul class="loc-list">' + locs.slice(0, 5).map(l => '<li>' + esc(l) + '</li>').join('') + '</ul>'
+        : '-';
+      if (SHOW_IDS && Array.isArray(c.sampleElementIds) && c.sampleElementIds.length) {
+        locHtml += '<div style="margin-top:4px">' + c.sampleElementIds.slice(0, 5).map(id =>
+          '<span class="mono">' + esc(id) + '</span><button class="copy-btn" onclick="copyText(\\'' + esc(id) + '\\')">複製</button>'
+        ).join(' ') + '</div>';
+      }
       return '<tr>' +
         '<td>' + sevPill(c.status) + '</td>' +
         '<td class="mono"><strong>' + esc(c.article) + '</strong></td>' +
@@ -673,7 +733,7 @@ export function renderHtmlReport(auditResult, screenshots = []) {
         '<td class="mono">' + esc(c.checkedCount) + ' / <span style="color:' + (c.failCount > 0 ? '#dc2626' : '#166534') + '"><strong>' + esc(c.failCount) + '</strong></span></td>' +
         '<td style="font-size:12px">' + esc(c.threshold) + '</td>' +
         '<td><strong>' + esc(c.summary) + '</strong><div class="muted" style="font-size:12px;margin-top:3px">' + esc(c.detail) + '</div></td>' +
-        '<td>' + (sampleBtns || '-') + '</td>' +
+        '<td>' + locHtml + '</td>' +
       '</tr>';
     }).join('');
   }

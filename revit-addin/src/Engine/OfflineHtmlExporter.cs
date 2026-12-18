@@ -1,5 +1,7 @@
 using System;
+using System.Collections.Generic;
 using System.IO;
+using System.Linq;
 using System.Text;
 using DrawingAudit.Models;
 using Newtonsoft.Json;
@@ -17,28 +19,107 @@ namespace DrawingAudit.Engine
                     .Replace("\"", "&quot;");
         }
 
-        private static string SafeJsonEmbed(AuditResult result)
+        private static string SafeJsonEmbed(AuditResult result, bool showIds)
         {
-            string json = JsonConvert.SerializeObject(result);
+            if (showIds)
+            {
+                return JsonConvert.SerializeObject(result).Replace("</", "<\\/");
+            }
+
+            var sanitized = new
+            {
+                meta = result.Meta,
+                summary = result.Summary,
+                layerStats = result.LayerStats,
+                seriesStats = result.SeriesStats,
+                issues = (result.Issues ?? new List<AuditIssue>()).Select(i => new
+                {
+                    id = i.Id,
+                    severity = i.Severity,
+                    layer = i.Layer,
+                    ruleId = i.RuleId,
+                    series = i.Series,
+                    sheetNumber = i.SheetNumber,
+                    sheetName = i.SheetName,
+                    viewName = i.ViewName,
+                    level = i.Level,
+                    roomName = i.RoomName,
+                    gridRef = i.GridRef,
+                    location = i.Location,
+                    elementDesc = i.ElementDesc,
+                    sheetAndViewDisplay = i.SheetAndViewDisplay,
+                    summary = i.Summary,
+                    detail = i.Detail,
+                    recommendedAction = i.RecommendedAction
+                }).ToList(),
+                sheetMatrix = (result.SheetMatrix ?? new List<SheetMatrixRow>()).Select(s => new
+                {
+                    sheetNumber = s.SheetNumber,
+                    sheetName = s.SheetName,
+                    indexed = s.Indexed,
+                    viewportCount = s.ViewportCount,
+                    isEmpty = s.IsEmpty,
+                    overlapCount = s.OverlapCount,
+                    titleblockStatus = s.TitleblockStatus,
+                    issueCount = s.IssueCount,
+                    status = s.Status
+                }).ToList(),
+                modelWarnings = (result.ModelWarnings ?? new List<ModelWarningRow>()).Select(w => new
+                {
+                    severity = w.Severity,
+                    count = w.Count,
+                    message = w.Message,
+                    sampleLocations = w.SampleLocations,
+                    sampleLocationsText = w.SampleLocationsText
+                }).ToList(),
+                regulatory = result.Regulatory,
+                buildingCodeChecks = (result.BuildingCodeChecks ?? new List<BuildingCodeCheckRow>()).Select(c => new
+                {
+                    article = c.Article,
+                    category = c.Category,
+                    title = c.Title,
+                    status = c.Status,
+                    checkedCount = c.CheckedCount,
+                    failCount = c.FailCount,
+                    threshold = c.Threshold,
+                    summary = c.Summary,
+                    detail = c.Detail,
+                    sampleLocations = c.SampleLocations,
+                    sampleLocationsText = c.SampleLocationsText
+                }).ToList(),
+                doorWindowRows = (result.DoorWindowRows ?? new List<DoorWindowAuditRow>()).Select(d => new
+                {
+                    severity = d.Severity,
+                    category = d.Category,
+                    check = d.Check,
+                    mark = d.Mark,
+                    sheetNumber = d.SheetNumber,
+                    legendViewName = d.LegendViewName,
+                    location = d.Location,
+                    detail = d.Detail
+                }).ToList()
+            };
+
+            string json = JsonConvert.SerializeObject(sanitized);
             return json.Replace("</", "<\\/");
         }
 
-        public static void Export(AuditResult result, string filePath)
+        public static void Export(AuditResult result, string filePath, bool showIds = false)
         {
             if (result == null) throw new ArgumentNullException(nameof(result));
             if (string.IsNullOrWhiteSpace(filePath)) throw new ArgumentNullException(nameof(filePath));
 
-            string html = Render(result);
+            string html = Render(result, showIds);
             string dir = Path.GetDirectoryName(filePath);
             if (!string.IsNullOrEmpty(dir)) Directory.CreateDirectory(dir);
             File.WriteAllText(filePath, html, new UTF8Encoding(false));
         }
 
-        public static string Render(AuditResult result)
+        public static string Render(AuditResult result, bool showIds = false)
         {
             AuditMeta meta = result.Meta ?? new AuditMeta();
             AuditSummary summary = result.Summary ?? new AuditSummary();
-            string embeddedData = SafeJsonEmbed(result);
+            string embeddedData = SafeJsonEmbed(result, showIds);
 
             string statusLabel = summary.BlockerCount > 0
                 ? "禁止出圖 (BLOCKER)"
@@ -200,6 +281,7 @@ namespace DrawingAudit.Engine
         <span>用途類組：<strong>__OCCUPANCY__</strong></span>
         <span>目標圖紙：<strong>__TARGET_SHEETS__ 張</strong></span>
         <span>產出時間：__GENERATED_AT__</span>
+        <span>空間定位：<strong>__SPATIAL_SUMMARY__</strong></span>
         <span>連結模型：__LINKED_MODELS__</span>
       </div>
     </div>
@@ -266,12 +348,13 @@ namespace DrawingAudit.Engine
 
   <div id=""tab-issues"" class=""tab-pane active"">
     <div class=""toolbar"">
-      <input type=""text"" id=""searchInput"" placeholder=""搜尋圖號 (例：AR5-01 / A2-01)、ElementId、門窗號 (D1/W1)、規則或關鍵字..."">
+      <input type=""text"" id=""searchInput"" placeholder=""搜尋樓層、空間／房間、軸網、圖號 (例：AR5-01 / A2-01)、門窗號 (D1/W1) 或關鍵字..."">
       <button class=""chip-btn active"" data-sev=""BLOCKER"">BLOCKER</button>
       <button class=""chip-btn active"" data-sev=""WARNING"">WARNING</button>
       <button class=""chip-btn active"" data-sev=""INFO"">INFO</button>
       <select id=""layerFilter""><option value="""">全部檢核層</option></select>
       <select id=""seriesFilter""><option value="""">全部圖紙系列</option></select>
+      <select id=""levelFilter""><option value="""">全部樓層</option></select>
     </div>
     <div class=""table-wrap"">
       <table>
@@ -281,8 +364,8 @@ namespace DrawingAudit.Engine
             <th data-sort=""severity"">等級</th>
             <th data-sort=""layer"">檢核層</th>
             <th data-sort=""series"">系列</th>
-            <th data-sort=""sheetNumber"">圖號</th>
-            <th data-sort=""elementId"">ViewId / ElementId</th>
+            <th data-sort=""sheetNumber"">圖號／圖名</th>
+            <th data-sort=""location"">所在位置（樓層／空間／軸網）</th>
             <th>問題摘要與詳細說明</th>
             <th>建議處置</th>
           </tr>
@@ -294,7 +377,7 @@ namespace DrawingAudit.Engine
 
   <div id=""tab-code"" class=""tab-pane"">
     <div class=""toolbar"">
-      <input type=""text"" id=""codeSearch"" placeholder=""搜尋條文 (§32/§33/§41/§101/§167)、類別或摘要..."">
+      <input type=""text"" id=""codeSearch"" placeholder=""搜尋條文 (§32/§33/§41/§101/§167)、類別或位置..."">
       <select id=""codeStatusFilter"">
         <option value="""">全部狀態</option>
         <option value=""BLOCKER"">僅看 BLOCKER</option>
@@ -314,7 +397,7 @@ namespace DrawingAudit.Engine
             <th>檢核 / 異常</th>
             <th>法定門檻</th>
             <th>實測摘要與明細</th>
-            <th>範例 ElementId</th>
+            <th>代表位置（樓層／空間／軸網）</th>
           </tr>
         </thead>
         <tbody id=""codeTbody""></tbody>
@@ -363,7 +446,7 @@ namespace DrawingAudit.Engine
               <th>分級</th>
               <th>數量</th>
               <th>警告訊息</th>
-              <th>範例 ElementId（可複製至 Revit 選取）</th>
+              <th>代表位置（樓層／空間／軸網）</th>
             </tr>
           </thead>
           <tbody id=""warningsTbody""></tbody>
@@ -409,11 +492,14 @@ namespace DrawingAudit.Engine
     clearTimeout(window.__toastTimer);
     window.__toastTimer = setTimeout(() => { t.style.display = 'none'; }, 1800);
   }
+  function escJsStr(s) {
+    return esc(String(s ?? '').replace(/\\/g, '\\\\').replace(/'/g, ""\\'"").replace(/\r?\n/g, ' '));
+  }
   window.copyText = function(txt) {
     if (navigator.clipboard && navigator.clipboard.writeText) {
       navigator.clipboard.writeText(txt).then(() => showToast('已複製：' + txt));
     } else {
-      showToast('ElementId：' + txt);
+      showToast('位置：' + txt);
     }
   };
   function renderBars(containerId, items) {
@@ -445,14 +531,21 @@ namespace DrawingAudit.Engine
     });
   });
 
+  const SHOW_IDS = __SHOW_IDS__;
   const layerSel = document.getElementById('layerFilter');
   const seriesSel = document.getElementById('seriesFilter');
-  [...new Set((DATA.issues || []).map(i => i.layer))].forEach(l => {
+  const levelSel = document.getElementById('levelFilter');
+  [...new Set((DATA.issues || []).map(i => i.layer).filter(Boolean))].forEach(l => {
     const o = document.createElement('option'); o.value = l; o.textContent = l; layerSel.appendChild(o);
   });
-  [...new Set((DATA.issues || []).map(i => i.series))].sort().forEach(s => {
+  [...new Set((DATA.issues || []).map(i => i.series).filter(Boolean))].sort().forEach(s => {
     const o = document.createElement('option'); o.value = s; o.textContent = s; seriesSel.appendChild(o);
   });
+  [...new Set((DATA.issues || []).map(i => i.level).filter(Boolean))]
+    .sort((a, b) => String(a).localeCompare(String(b), 'zh-Hant', { numeric: true }))
+    .forEach(lv => {
+      const o = document.createElement('option'); o.value = lv; o.textContent = lv; levelSel.appendChild(o);
+    });
 
   const activeSev = new Set(['BLOCKER', 'WARNING', 'INFO']);
   document.querySelectorAll('.chip-btn').forEach(btn => {
@@ -466,6 +559,7 @@ namespace DrawingAudit.Engine
   document.getElementById('searchInput').addEventListener('input', renderIssues);
   layerSel.addEventListener('change', renderIssues);
   seriesSel.addEventListener('change', renderIssues);
+  levelSel.addEventListener('change', renderIssues);
 
   let sortKey = 'id';
   let sortAsc = true;
@@ -481,12 +575,16 @@ namespace DrawingAudit.Engine
     const q = document.getElementById('searchInput').value.trim().toLowerCase();
     const lf = layerSel.value;
     const sf = seriesSel.value;
+    const lvf = levelSel.value;
     const filtered = (DATA.issues || []).filter(it => {
       if (!activeSev.has(it.severity)) return false;
       if (lf && it.layer !== lf) return false;
       if (sf && it.series !== sf) return false;
+      if (lvf && (it.level || '') !== lvf) return false;
       if (q) {
-        const hay = [it.id, it.sheetNumber, it.viewId, it.elementId, it.ruleId, it.summary, it.detail].join(' ').toLowerCase();
+        const parts = [it.id, it.sheetNumber, it.sheetName, it.viewName, it.level, it.roomName, it.gridRef, it.location, it.elementDesc, it.ruleId, it.summary, it.detail];
+        if (SHOW_IDS) { parts.push(it.viewId, it.elementId); }
+        const hay = parts.join(' ').toLowerCase();
         if (!hay.includes(q)) return false;
       }
       return true;
@@ -498,16 +596,25 @@ namespace DrawingAudit.Engine
 
     document.getElementById('issueCountBadge').textContent = filtered.length;
     document.getElementById('issuesTbody').innerHTML = filtered.slice(0, 1000).map(it => {
-      const ids = [];
-      if (it.viewId && it.viewId > 0) ids.push('View:' + esc(it.viewId));
-      if (it.elementId) ids.push('Elem:' + esc(it.elementId) + '<button class=""copy-btn"" onclick=""copyText(\'' + esc(it.elementId) + '\')"">複製</button>');
+      const sheetMain = it.sheetNumber ? ('<strong>' + esc(it.sheetNumber) + '</strong>') : '<span class=""muted"">全案模型</span>';
+      const sheetSub = it.sheetName ? ('<div class=""muted"" style=""font-size:11px;margin-top:2px"">' + esc(it.sheetName) + '</div>') : '';
+      const locMain = it.location || it.sheetAndViewDisplay || '-';
+      const subParts = [];
+      if (it.viewName && locMain.indexOf(it.viewName) < 0) subParts.push('視圖：' + esc(it.viewName));
+      if (it.elementDesc && locMain.indexOf(it.elementDesc) < 0) subParts.push('元件：' + esc(it.elementDesc));
+      if (SHOW_IDS) {
+        if (it.viewId && it.viewId > 0) subParts.push('View:' + esc(it.viewId));
+        if (it.elementId) subParts.push('Elem:' + esc(it.elementId));
+      }
+      const locCopy = '<button class=""copy-btn"" onclick=""copyText(\'' + escJsStr(locMain) + '\')"">複製</button>';
+      const locSub = subParts.length ? ('<div class=""muted"" style=""font-size:11px;margin-top:3px"">' + subParts.join(' ｜ ') + '</div>') : '';
       return '<tr>' +
         '<td class=""mono"">' + esc(it.id) + '</td>' +
         '<td>' + sevPill(it.severity) + '</td>' +
         '<td>' + esc(it.layer) + '</td>' +
         '<td class=""mono"">' + esc(it.series) + '</td>' +
-        '<td class=""mono""><strong>' + esc(it.sheetNumber || '-') + '</strong></td>' +
-        '<td class=""mono"">' + (ids.join('<br>') || '-') + '</td>' +
+        '<td class=""mono"">' + sheetMain + sheetSub + '</td>' +
+        '<td><strong>' + esc(locMain) + '</strong>' + locCopy + locSub + '</td>' +
         '<td><strong>' + esc(it.summary) + '</strong><div class=""muted"" style=""font-size:12px;margin-top:3px"">' + esc(it.detail) + '</div></td>' +
         '<td style=""font-size:12px"">' + esc(it.recommendedAction) + '</td>' +
       '</tr>';
@@ -550,14 +657,17 @@ namespace DrawingAudit.Engine
   ).join('');
 
   document.getElementById('warningsTbody').innerHTML = (DATA.modelWarnings || []).map(w => {
-    const sampleButtons = (w.sampleElementIds || []).slice(0, 6).map(id =>
-      '<span class=""mono"">' + esc(id) + '</span><button class=""copy-btn"" onclick=""copyText(\'' + esc(id) + '\')"">複製</button>'
-    ).join(' ');
+    const locs = (w.sampleLocations && w.sampleLocations.length)
+      ? w.sampleLocations.slice(0, 6).map(l => '<div style=""margin-bottom:3px""><strong>' + esc(l) + '</strong></div>').join('')
+      : ('<span class=""muted"">' + esc(w.sampleLocationsText || ('尚未反查空間位置（共 ' + w.count + ' 處）')) + '</span>');
+    const idLine = (SHOW_IDS && w.sampleElementIds && w.sampleElementIds.length)
+      ? ('<div class=""muted mono"" style=""font-size:11px;margin-top:3px"">ID: ' + esc(w.sampleElementIds.slice(0, 6).join(', ')) + '</div>')
+      : '';
     return '<tr>' +
       '<td>' + sevPill(w.severity) + '</td>' +
       '<td class=""mono""><strong>' + w.count + '</strong></td>' +
       '<td>' + esc(w.message) + '</td>' +
-      '<td>' + sampleButtons + '</td>' +
+      '<td>' + locs + idLine + '</td>' +
     '</tr>';
   }).join('');
 
@@ -571,15 +681,18 @@ namespace DrawingAudit.Engine
     const rows = (DATA.buildingCodeChecks || []).filter(c => {
       if (st && c.status !== st) return false;
       if (q) {
-        const hay = [c.article, c.category, c.title, c.threshold, c.summary, c.detail].join(' ').toLowerCase();
+        const hay = [c.article, c.category, c.title, c.threshold, c.summary, c.detail, c.sampleLocationsText].join(' ').toLowerCase();
         if (!hay.includes(q)) return false;
       }
       return true;
     });
     document.getElementById('codeTbody').innerHTML = rows.map(c => {
-      const sampleBtns = (c.sampleElementIds || []).slice(0, 5).map(id =>
-        '<span class=""mono"">' + esc(id) + '</span><button class=""copy-btn"" onclick=""copyText(\'' + esc(id) + '\')"">複製</button>'
-      ).join(' ');
+      const sampleLocs = (c.sampleLocations || []).slice(0, 5).map(loc =>
+        '<div style=""margin-bottom:3px""><strong>' + esc(loc) + '</strong><button class=""copy-btn"" onclick=""copyText(\'' + escJsStr(loc) + '\')"">複製</button></div>'
+      ).join('');
+      const idLine = (SHOW_IDS && c.sampleElementIds && c.sampleElementIds.length)
+        ? ('<div class=""muted mono"" style=""font-size:11px;margin-top:3px"">ID: ' + esc(c.sampleElementIds.slice(0, 5).join(', ')) + '</div>')
+        : '';
       return '<tr>' +
         '<td>' + sevPill(c.status) + '</td>' +
         '<td class=""mono""><strong>' + esc(c.article) + '</strong></td>' +
@@ -588,7 +701,7 @@ namespace DrawingAudit.Engine
         '<td class=""mono"">' + esc(c.checkedCount) + ' / <span style=""color:' + (c.failCount > 0 ? '#dc2626' : '#166534') + '""><strong>' + esc(c.failCount) + '</strong></span></td>' +
         '<td style=""font-size:12px"">' + esc(c.threshold) + '</td>' +
         '<td><strong>' + esc(c.summary) + '</strong><div class=""muted"" style=""font-size:12px;margin-top:3px"">' + esc(c.detail) + '</div></td>' +
-        '<td>' + (sampleBtns || '-') + '</td>' +
+        '<td>' + (sampleLocs || '<span class=""muted"">-</span>') + idLine + '</td>' +
       '</tr>';
     }).join('');
   }
@@ -612,6 +725,7 @@ namespace DrawingAudit.Engine
                 .Replace("__TARGET_SHEETS__", summary.TargetSheetCount.ToString())
                 .Replace("__TOTAL_SHEETS__", summary.TotalSheetsInModel.ToString())
                 .Replace("__GENERATED_AT__", EscapeHtml(meta.GeneratedAt))
+                .Replace("__SPATIAL_SUMMARY__", EscapeHtml(string.IsNullOrEmpty(meta.SpatialSummary) ? "未啟用" : meta.SpatialSummary))
                 .Replace("__LINKED_MODELS__", EscapeHtml(string.IsNullOrEmpty(meta.LinkedModelSummary) ? "無" : meta.LinkedModelSummary))
                 .Replace("__SCORE__", summary.ReadinessScore.ToString())
                 .Replace("__STATUS_CLASS__", statusClass)
@@ -628,6 +742,7 @@ namespace DrawingAudit.Engine
                 .Replace("__CODE_FAILS__", codeFails.ToString())
                 .Replace("__CODE_MANUAL__", codeManual.ToString())
                 .Replace("__MATRIX_COUNT__", result.SheetMatrix.Count.ToString())
+                .Replace("__SHOW_IDS__", showIds ? "true" : "false")
                 .Replace("__EMBEDDED_DATA__", embeddedData);
         }
     }

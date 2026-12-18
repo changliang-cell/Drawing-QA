@@ -54,7 +54,40 @@ namespace DrawingAudit.Tests
                 Console.WriteLine("PASS_RULE_LOAD: " + rf + " (" + rules.ProfileName + ")");
             }
 
-            // 2. Build synthetic AuditResult with tricky XML control chars & </script> payload
+            // 1.5 Unit tests for SpatialMath (multi-zone grids, slanted grid, Z-to-level, room + door facing)
+            var levels = new List<SpatialLevel>
+            {
+                new SpatialLevel { Name = "GL", ElevationMm = 0 },
+                new SpatialLevel { Name = "1FL", ElevationMm = 500 },
+                new SpatialLevel { Name = "2FL梁底", ElevationMm = 3600 },
+                new SpatialLevel { Name = "2FL", ElevationMm = 4200 },
+                new SpatialLevel { Name = "3FL", ElevationMm = 7900 }
+            };
+            AssertTrue(SpatialMath.ResolveLevelByZ(levels, 4300) == "2FL", "Z=4300 should resolve to 2FL");
+            AssertTrue(SpatialMath.ResolveLevelByZ(levels, 400) == "1FL", "Z=400 within 300mm below 1FL should resolve to 1FL");
+
+            var grids = new List<SpatialGrid>
+            {
+                new SpatialGrid { Name = "Xa3", Direction = "垂直", StartX = 15000, StartY = 0, EndX = 15000, EndY = 40000, Theta = SpatialGrid.ComputeTheta(15000, 0, 15000, 40000) },
+                new SpatialGrid { Name = "Ya2", Direction = "水平", StartX = 0, StartY = 12000, EndX = 40000, EndY = 12000, Theta = SpatialGrid.ComputeTheta(0, 12000, 40000, 12000) },
+                new SpatialGrid { Name = "Xb1", Direction = "垂直", StartX = 75000, StartY = 0, EndX = 75000, EndY = 40000, Theta = SpatialGrid.ComputeTheta(75000, 0, 75000, 40000) },
+                new SpatialGrid { Name = "Yb2", Direction = "水平", StartX = 60000, StartY = 12000, EndX = 100000, EndY = 12000, Theta = SpatialGrid.ComputeTheta(60000, 12000, 100000, 12000) },
+                new SpatialGrid { Name = "W1", Direction = "斜向", StartX = 10000, StartY = 15000, EndX = 20000, EndY = 20773, Theta = SpatialGrid.ComputeTheta(10000, 15000, 20000, 20773) }
+            };
+            AssertTrue(SpatialMath.ResolveNearestGrid(grids, 75100, 12100) == "軸網 Xb1-Yb2 交點", "Zone B point must resolve to Xb1-Yb2, not Ya2");
+            string slantRes = SpatialMath.ResolveNearestGrid(grids, 15050, 17950);
+            AssertTrue(slantRes.Contains("W1") && slantRes.Contains("Xa3") && slantRes.Contains("交點"), "Slanted wing grid must intersect Xa3: " + slantRes);
+
+            var rooms = new List<SpatialRoom>
+            {
+                new SpatialRoom { Id = 10, LevelName = "1FL", Name = "客廳", Number = "", MinX = 0, MinY = 0, MaxX = 5000, MaxY = 5000, CenterX = 2500, CenterY = 2500, HasBbox = true, HasCenter = true },
+                new SpatialRoom { Id = 11, LevelName = "1FL", Name = "廚房", Number = "102", MinX = 5000, MinY = 0, MaxX = 9000, MaxY = 5000, CenterX = 7000, CenterY = 2500, HasBbox = true, HasCenter = true }
+            };
+            AssertTrue(SpatialMath.ResolveRoomAtPoint(rooms, levels, 5000, 2500, 600, "1FL", 1.0, 0.0) == "客廳 ↔ 廚房 (102)", "Door facing resolution failed");
+            AssertTrue(SpatialMath.ComposeLocation("1FL", "客廳", "軸網 Xb1-Yb2 交點") == "1FL｜客廳｜軸網 Xb1-Yb2 交點", "ComposeLocation format failed");
+            Console.WriteLine("PASS_SPATIAL_MATH");
+
+            // 2. Build synthetic AuditResult with tricky XML control chars, </script> payload, AND spatial metadata + internal IDs
             AuditResult res = new AuditResult();
             res.Meta.DocumentTitle = "TEST_PROJECT & <Demo>";
             res.Meta.ProfileName = "TW-AR-DD";
@@ -62,6 +95,7 @@ namespace DrawingAudit.Tests
             res.Meta.ElapsedMs = 42;
             res.Meta.LinkedModelSummary = "STRUCT.rvt (已載入)";
             res.Meta.OccupancyProfile = "辦公・旅館 (G-2/B-4)";
+            res.Meta.SpatialSummary = "樓層 5 / 空間 12 / 軸網 18";
             res.Meta.ModuleStatus.Add(new ModuleStatusRow { Module = "ProjectInfo", Status = "RAN", Note = "OK" });
 
             res.Summary.TotalSheetsInModel = 10;
@@ -86,6 +120,13 @@ namespace DrawingAudit.Tests
                 RuleId = "L4-EMPTY-SHEET",
                 Series = "AR5",
                 SheetNumber = "AR5-01A",
+                SheetName = "貳層樓梯詳圖",
+                ViewName = "2FL 樓梯平面詳圖",
+                Level = "2FL",
+                RoomName = "室內安全梯",
+                GridRef = "軸網 Xb1-Yb2 交點",
+                Location = "2FL｜室內安全梯｜軸網 Xb1-Yb2 交點",
+                ElementDesc = "樓梯詳圖視埠",
                 SheetId = 1001,
                 ViewId = 2001,
                 ElementIdText = "1001",
@@ -103,8 +144,11 @@ namespace DrawingAudit.Tests
                 RuleId = "L4-VIEWPORT-OVERLAP",
                 Series = "AR5",
                 SheetNumber = "AR5-02A",
+                SheetName = "樓梯剖面詳圖",
+                ViewName = "A-A' 樓梯剖面圖",
+                Location = "圖紙 AR5-02A 樓梯剖面詳圖",
                 Summary = "視埠重疊測試",
-                Detail = "First=1, Second=2",
+                Detail = "重疊視埠：樓梯平面圖 與 樓梯剖面圖",
                 RecommendedAction = "調整位置"
             });
 
@@ -131,6 +175,7 @@ namespace DrawingAudit.Tests
                 SheetNumber = "AR6-01",
                 LegendViewName = "門表",
                 ElementId = "5001",
+                Location = "1FL｜大廳入口｜軸網 Xa3-Ya2 交點",
                 Detail = "490 x 220cm\r\x01</script>"
             });
 
@@ -147,7 +192,8 @@ namespace DrawingAudit.Tests
                 Severity = "WARNING",
                 Count = 2,
                 Message = "亮顯的牆重疊",
-                SampleElementIds = new List<long> { 3001, 3002 }
+                SampleElementIds = new List<long> { 3001, 3002 },
+                SampleLocations = new List<string> { "2FL｜東北走廊｜軸網 Xb1-Yb2 附近 [牆 W-200]" }
             });
 
             res.BuildingCodeChecks.Add(new BuildingCodeCheckRow
@@ -172,8 +218,9 @@ namespace DrawingAudit.Tests
                 FailCount = 1,
                 Threshold = "≥ 190 cm",
                 Summary = "1 座樓梯淨高不足 190 cm",
-                Detail = "Stair 7001 </script>",
-                SampleElementIds = new List<long> { 7001 }
+                Detail = "主要樓梯 </script>",
+                SampleElementIds = new List<long> { 7001 },
+                SampleLocations = new List<string> { "2FL｜室內安全梯｜軸網 Xb1-Yb2 交點 [樓梯 ST-1]" }
             });
             res.BuildingCodeChecks.Add(new BuildingCodeCheckRow
             {
@@ -185,8 +232,9 @@ namespace DrawingAudit.Tests
                 FailCount = 2,
                 Threshold = "一般 ≥ 12.5%",
                 Summary = "2 間居室有效採光不足",
-                Detail = "Room 8001, 8002",
-                SampleElementIds = new List<long> { 8001, 8002 }
+                Detail = "已依 §42 扣除 75 cm 以下",
+                SampleElementIds = new List<long> { 8001, 8002 },
+                SampleLocations = new List<string> { "3FL｜會議室 (301)", "3FL｜辦公室 (302)" }
             });
             res.BuildingCodeChecks.Add(new BuildingCodeCheckRow
             {
@@ -205,16 +253,27 @@ namespace DrawingAudit.Tests
             Directory.CreateDirectory(tmpDir);
             try
             {
-                // 3. Test Offline HTML Export
+                // 3. Test Offline HTML Export (default showIds=false: zero raw ID leakage)
                 string htmlPath = Path.Combine(tmpDir, "qa-report.html");
                 OfflineHtmlExporter.Export(res, htmlPath);
                 string html = File.ReadAllText(htmlPath, Encoding.UTF8);
                 AssertTrue(!html.Contains("http://") && !html.Contains("https://"), "HTML must contain zero external URLs");
                 AssertTrue(html.Contains("<\\/script>"), "HTML embedded JSON must escape </script>");
                 AssertTrue(html.Contains("技術規則檢討") && html.Contains("建技規 §33"), "HTML missing Building Code review content");
+                AssertTrue(html.Contains("2FL｜室內安全梯｜軸網 Xb1-Yb2 交點"), "HTML missing resolved spatial location");
+                AssertTrue(html.Contains("3FL｜會議室 (301)"), "HTML missing BuildingCode sample location");
+                AssertTrue(html.Contains("levelFilter"), "HTML missing levelFilter dropdown");
+                foreach (string forbidden in new[] { "1001", "2001", "5001", "3001", "3002", "7001", "8001", "8002", "ViewId / ElementId", "範例 ElementId", "\"elementId\":", "\"viewId\":", "\"sampleElementIds\":" })
+                {
+                    AssertTrue(!html.Contains(forbidden), "HTML default output leaked raw ID or header: " + forbidden);
+                }
+
+                // Verify opt-in showIds=true includes raw IDs when requested
+                string htmlWithIds = OfflineHtmlExporter.Render(res, showIds: true);
+                AssertTrue(htmlWithIds.Contains("2001") && htmlWithIds.Contains("7001"), "HTML with showIds=true should include raw IDs");
                 Console.WriteLine("PASS_OFFLINE_HTML: " + htmlPath);
 
-                // 4. Test Native OOXML .xlsx Export + full ZIP/XML parse check
+                // 4. Test Native OOXML .xlsx Export + full ZIP/XML parse check + zero ID leakage
                 string xlsxPath = Path.Combine(tmpDir, "qa-signoff.xlsx");
                 NativeXlsxExporter.Export(res, xlsxPath);
                 AssertTrue(File.Exists(xlsxPath), "xlsx file missing");
@@ -222,6 +281,7 @@ namespace DrawingAudit.Tests
                 int xmlEntries = 0;
                 bool hasSheet5 = false;
                 bool hasSheet6 = false;
+                string sharedStringsXml = "";
                 using (ZipArchive zip = ZipFile.OpenRead(xlsxPath))
                 {
                     foreach (ZipArchiveEntry entry in zip.Entries)
@@ -237,6 +297,10 @@ namespace DrawingAudit.Tests
                                 string xmlContent = sr.ReadToEnd();
                                 XmlDocument doc = new XmlDocument();
                                 doc.LoadXml(xmlContent);
+                                if (entry.FullName == "xl/sharedStrings.xml")
+                                {
+                                    sharedStringsXml = xmlContent;
+                                }
                                 xmlEntries++;
                             }
                         }
@@ -245,6 +309,12 @@ namespace DrawingAudit.Tests
                 AssertTrue(hasSheet5, "Missing xl/worksheets/sheet5.xml");
                 AssertTrue(hasSheet6, "Missing xl/worksheets/sheet6.xml (05_技術規則檢討)");
                 AssertTrue(xmlEntries >= 12, "Unexpectedly few XML entries: " + xmlEntries);
+                AssertTrue(sharedStringsXml.Contains("2FL｜室內安全梯｜軸網 Xb1-Yb2 交點"), "XLSX sharedStrings missing resolved spatial location");
+                AssertTrue(sharedStringsXml.Contains("1FL｜大廳入口｜軸網 Xa3-Ya2 交點"), "XLSX sharedStrings missing DoorWindow spatial location");
+                foreach (string forbidden in new[] { "1001", "2001", "5001", "3001", "3002", "7001", "8001", "8002", "範例 ElementId", "範例元素 ID" })
+                {
+                    AssertTrue(!sharedStringsXml.Contains(forbidden), "XLSX default output leaked raw ID or header: " + forbidden);
+                }
                 Console.WriteLine("PASS_NATIVE_XLSX: xmlEntries=" + xmlEntries);
             }
             finally

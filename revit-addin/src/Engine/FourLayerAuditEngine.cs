@@ -47,14 +47,31 @@ namespace DrawingAudit.Engine
             return pa.Length.CompareTo(pb.Length);
         }
 
+        private static string GetProjectInfoFieldLabel(string field)
+        {
+            switch ((field ?? "").Trim())
+            {
+                case "ProjectName": return "專案名稱";
+                case "ClientName": return "業主名稱";
+                case "ProjectNumber": return "專案編號";
+                case "Address": return "專案地址";
+                case "ProjectStatus": return "專案狀態";
+                case "BuildingName": return "建築物名稱";
+                case "Author": return "作者";
+                default: return field ?? "";
+            }
+        }
+
         internal sealed class IssueSink
         {
             private readonly List<AuditIssue> _issues;
+            private readonly SpatialLocationResolver _spatial;
             private int _seq = 1;
 
-            public IssueSink(List<AuditIssue> issues)
+            public IssueSink(List<AuditIssue> issues, SpatialLocationResolver spatial = null)
             {
                 _issues = issues;
+                _spatial = spatial;
             }
 
             public void Add(
@@ -68,7 +85,15 @@ namespace DrawingAudit.Engine
                 string sheetNumber = "",
                 long sheetId = 0,
                 long viewId = 0,
-                IEnumerable<long> elementIds = null)
+                IEnumerable<long> elementIds = null,
+                string location = "",
+                string level = "",
+                string roomName = "",
+                string gridRef = "",
+                string viewName = "",
+                string sheetName = "",
+                string elementDesc = "",
+                XYZ worldPoint = null)
             {
                 List<long> idList = elementIds != null
                     ? elementIds.Where(x => x > 0).Distinct().ToList()
@@ -78,14 +103,90 @@ namespace DrawingAudit.Engine
                     ? string.Join(", ", idList.Take(8)) + (idList.Count > 8 ? " ..." : "")
                     : "";
 
+                string finalSheetNumber = sheetNumber ?? "";
+                string finalSheetName = sheetName ?? "";
+                string finalViewName = viewName ?? "";
+                string finalLevel = level ?? "";
+                string finalRoom = roomName ?? "";
+                string finalGrid = gridRef ?? "";
+                string finalLoc = (location ?? "").Trim();
+                string finalDesc = elementDesc ?? "";
+
+                if (_spatial != null)
+                {
+                    if (string.IsNullOrEmpty(finalSheetNumber) && sheetId > 0)
+                        finalSheetNumber = _spatial.GetSheetNumberById(sheetId);
+                    if (string.IsNullOrEmpty(finalSheetNumber) && viewId > 0)
+                        finalSheetNumber = _spatial.GetSheetNumberForView(viewId);
+                    if (string.IsNullOrEmpty(finalSheetName) && !string.IsNullOrEmpty(finalSheetNumber))
+                        finalSheetName = _spatial.GetSheetName(finalSheetNumber);
+                    if (string.IsNullOrEmpty(finalViewName) && viewId > 0)
+                        finalViewName = _spatial.GetViewDisplayName(viewId);
+
+                    if (worldPoint != null && (string.IsNullOrEmpty(finalLoc) || string.IsNullOrEmpty(finalLevel)))
+                    {
+                        SpatialResolution ptRes = _spatial.ResolvePoint(worldPoint, finalLevel, finalRoom);
+                        if (string.IsNullOrEmpty(finalLevel)) finalLevel = ptRes.Level;
+                        if (string.IsNullOrEmpty(finalRoom)) finalRoom = ptRes.RoomName;
+                        if (string.IsNullOrEmpty(finalGrid)) finalGrid = ptRes.GridRef;
+                        if (string.IsNullOrEmpty(finalLoc)) finalLoc = ptRes.Location;
+                    }
+                    else if (idList.Count > 0 && (string.IsNullOrEmpty(finalLoc) || string.IsNullOrEmpty(finalLevel)))
+                    {
+                        long probeId = idList[0];
+                        if (probeId != sheetId && (probeId != viewId || string.IsNullOrEmpty(finalSheetNumber)))
+                        {
+                            SpatialResolution elRes = _spatial.ResolveElementId(probeId);
+                            if (elRes.Resolved)
+                            {
+                                if (string.IsNullOrEmpty(finalLevel)) finalLevel = elRes.Level;
+                                if (string.IsNullOrEmpty(finalRoom)) finalRoom = elRes.RoomName;
+                                if (string.IsNullOrEmpty(finalGrid)) finalGrid = elRes.GridRef;
+                                if (string.IsNullOrEmpty(finalDesc)) finalDesc = elRes.ElementDesc;
+                                if (string.IsNullOrEmpty(finalLoc)) finalLoc = elRes.Location;
+                            }
+                        }
+                    }
+                }
+
+                if (string.IsNullOrEmpty(finalLoc))
+                {
+                    string spatialLoc = SpatialMath.ComposeLocation(finalLevel, finalRoom, finalGrid);
+                    if (!string.IsNullOrEmpty(spatialLoc))
+                    {
+                        finalLoc = spatialLoc;
+                    }
+                    else if (!string.IsNullOrEmpty(finalSheetNumber))
+                    {
+                        finalLoc = "圖紙 " + finalSheetNumber
+                            + (string.IsNullOrEmpty(finalSheetName) ? "" : " " + finalSheetName)
+                            + (string.IsNullOrEmpty(finalViewName) ? "" : "｜視圖「" + finalViewName + "」");
+                    }
+                    else if (!string.IsNullOrEmpty(finalViewName))
+                    {
+                        finalLoc = "視圖「" + finalViewName + "」";
+                    }
+                    else
+                    {
+                        finalLoc = "全案模型";
+                    }
+                }
+
                 _issues.Add(new AuditIssue
                 {
                     Id = "QA-" + (_seq++).ToString("D4", CultureInfo.InvariantCulture),
                     Severity = (severity ?? "INFO").ToUpperInvariant(),
                     Layer = layer ?? "",
                     RuleId = ruleId ?? "",
-                    Series = !string.IsNullOrEmpty(series) ? series : (!string.IsNullOrEmpty(sheetNumber) ? ExtractSeries(sheetNumber) : "MODEL"),
-                    SheetNumber = sheetNumber ?? "",
+                    Series = !string.IsNullOrEmpty(series) ? series : (!string.IsNullOrEmpty(finalSheetNumber) ? ExtractSeries(finalSheetNumber) : "MODEL"),
+                    SheetNumber = finalSheetNumber,
+                    SheetName = finalSheetName,
+                    ViewName = finalViewName,
+                    Level = finalLevel,
+                    RoomName = finalRoom,
+                    GridRef = finalGrid,
+                    Location = finalLoc,
+                    ElementDesc = finalDesc,
                     SheetId = sheetId,
                     ViewId = viewId,
                     ElementIdText = idText,
@@ -108,7 +209,9 @@ namespace DrawingAudit.Engine
             AuditResult result = new AuditResult();
             List<AuditIssue> issues = result.Issues;
             List<ModuleStatusRow> moduleStatus = result.Meta.ModuleStatus;
-            IssueSink sink = new IssueSink(issues);
+            SpatialLocationResolver spatial = new SpatialLocationResolver(doc);
+            result.Meta.SpatialSummary = spatial.GetSpatialStatsSummary();
+            IssueSink sink = new IssueSink(issues, spatial);
 
             string effectivePrefix = !string.IsNullOrWhiteSpace(opts.PrefixOverride)
                 ? opts.PrefixOverride.Trim()
@@ -134,9 +237,11 @@ namespace DrawingAudit.Engine
                 string sheetNumber = "",
                 long sheetId = 0,
                 long viewId = 0,
-                IEnumerable<long> elementIds = null)
+                IEnumerable<long> elementIds = null,
+                string location = "",
+                string viewName = "")
             {
-                sink.Add(severity, layer, ruleId, series, summary, detail, recommendedAction, sheetNumber, sheetId, viewId, elementIds);
+                sink.Add(severity, layer, ruleId, series, summary, detail, recommendedAction, sheetNumber, sheetId, viewId, elementIds, location: location, viewName: viewName);
             }
 
             // Collect sheets once (needed by multiple layers & summary)
@@ -217,15 +322,17 @@ namespace DrawingAudit.Engine
                         string val = ReadProjectInfoField(pi, field);
                         if (string.IsNullOrWhiteSpace(val) || placeholders.Contains(val.Trim()))
                         {
+                            string fieldLabel = GetProjectInfoFieldLabel(field);
                             AddIssue(
                                 "BLOCKER",
                                 "L1_模型健康與法規",
                                 "L1-PROJ-INFO",
                                 "MODEL",
-                                "專案資訊欄位 \"" + field + "\" 為空白或預設佔位文字",
-                                "目前值為 \"" + (string.IsNullOrWhiteSpace(val) ? "(空白)" : val) + "\"，將導致所有圖框表頭印出錯誤資訊。",
+                                "專案資訊欄位「" + fieldLabel + "」為空白或預設佔位文字",
+                                "目前值為「" + (string.IsNullOrWhiteSpace(val) ? "(空白)" : val) + "」，將導致所有圖框表頭印出錯誤資訊。",
                                 "於 Revit「管理 > 專案資訊」補齊正式專案資訊。",
-                                elementIds: new[] { pi.Id.GetIdVal() });
+                                elementIds: new[] { pi.Id.GetIdVal() },
+                                location: "全案專案資訊（所有圖紙圖框）");
                         }
                     }
                 }
@@ -299,26 +406,35 @@ namespace DrawingAudit.Engine
                     else if (sevRules.Warning != null && sevRules.Warning.Any(kw => ContainsIgnoreCase(g.Message, kw)))
                         sev = "WARNING";
 
+                    List<string> sampleLocs = spatial.DescribeSampleElements(g.Samples, 6);
                     result.ModelWarnings.Add(new ModelWarningRow
                     {
                         Severity = sev,
                         Count = g.Count,
                         Message = g.Message,
-                        SampleElementIds = g.Samples
+                        SampleElementIds = g.Samples,
+                        SampleLocations = sampleLocs
                     });
 
                     if (sev == "BLOCKER" || sev == "WARNING")
                     {
                         string shortMsg = g.Message.Length > 60 ? g.Message.Substring(0, 60) + "..." : g.Message;
+                        string primaryLoc = sampleLocs.Count > 0
+                            ? (sampleLocs[0] + (g.Count > 1 ? "（等共 " + g.Count + " 處）" : ""))
+                            : ("全案模型（共 " + g.Count + " 處）");
+                        string warnDetail = sampleLocs.Count > 0
+                            ? (g.Message + "。代表位置：" + string.Join("；", sampleLocs.Take(5)))
+                            : g.Message;
                         AddIssue(
                             sev,
                             "L1_模型健康與法規",
                             "L1-REVIT-WARN",
                             "MODEL",
                             "Revit 模型警告 (" + g.Count + " 處)：" + shortMsg,
-                            g.Message + (g.Samples.Count > 0 ? "（範例元素 ID：" + string.Join(", ", g.Samples) + "）" : ""),
+                            warnDetail,
                             "雙擊此列定位範例元素，清理重疊、未封閉或重複標記問題。",
-                            elementIds: g.Samples);
+                            elementIds: g.Samples,
+                            location: primaryLoc);
                     }
                 }
 
@@ -334,7 +450,7 @@ namespace DrawingAudit.Engine
             // =====================================================================
             if (opts.RunLayer2)
             {
-                EvaluateLayer2(doc, rules, defaultPlanSeries, result, moduleStatus, sink);
+                EvaluateLayer2(doc, rules, defaultPlanSeries, result, moduleStatus, sink, spatial);
             }
             else
             {
@@ -379,9 +495,10 @@ namespace DrawingAudit.Engine
                         "L3-DIRTY-VT",
                         "MODEL",
                         "專案存在 " + dirtyFound.Count + " 個疑似測試／錯字視圖樣板",
-                        string.Join("、", dirtyFound.Take(12).Select(x => x.Name + " (" + x.Id.GetIdVal() + ")")),
+                        "疑似測試樣板：" + string.Join("、", dirtyFound.Take(12).Select(x => x.Name)),
                         "確認未誤套用於正式出圖視圖，並於模型清理期整併移除。",
-                        elementIds: dirtyFound.Select(x => x.Id.GetIdVal()));
+                        elementIds: dirtyFound.Select(x => x.Id.GetIdVal()),
+                        location: "專案視圖樣板管理");
                 }
             }
             else
@@ -568,18 +685,27 @@ namespace DrawingAudit.Engine
                                     overlapCount++;
                                     long vp1 = vps[i].Id.GetIdVal();
                                     long vp2 = vps[j].Id.GetIdVal();
+                                    string vn1 = spatial.GetViewDisplayName(vps[i].ViewId.GetIdVal());
+                                    string vn2 = spatial.GetViewDisplayName(vps[j].ViewId.GetIdVal());
+                                    if (string.IsNullOrEmpty(vn1)) vn1 = "視埠1";
+                                    if (string.IsNullOrEmpty(vn2)) vn2 = "視埠2";
+                                    double ovW = RevitCompat.FeetToMm(Math.Max(0.0, Math.Min(aMax.X, bMax.X) - Math.Max(aMin.X, bMin.X)));
+                                    double ovH = RevitCompat.FeetToMm(Math.Max(0.0, Math.Min(aMax.Y, bMax.Y) - Math.Max(aMin.Y, bMin.Y)));
+                                    string pairTitle = "「" + vn1 + "」與「" + vn2 + "」";
                                     AddIssue(
                                         "WARNING",
                                         "L4_圖紙版面與索引",
                                         "L4-VIEWPORT-OVERLAP",
                                         ExtractSeries(snum),
                                         "視埠外框重疊，需目視確認：" + snum + " " + sname,
-                                        "重疊視埠 ID：" + vp1 + " 與 " + vp2,
+                                        string.Format(CultureInfo.InvariantCulture, "{0}視埠範圍重疊（重疊區約 {1:F0} × {2:F0} mm）", pairTitle, ovW, ovH),
                                         "調整視埠位置或視圖裁剪框範圍，消除重疊遮蔽。",
                                         sheetNumber: snum,
                                         sheetId: sid,
                                         viewId: vps[i].ViewId.GetIdVal(),
-                                        elementIds: new[] { vp1, vp2 });
+                                        elementIds: new[] { vp1, vp2 },
+                                        location: "圖紙 " + snum + (string.IsNullOrEmpty(sname) ? "" : " " + sname) + "｜" + pairTitle,
+                                        viewName: pairTitle);
                                 }
                             }
                         }
@@ -866,7 +992,7 @@ namespace DrawingAudit.Engine
             // =====================================================================
             if (opts.RunBuildingCodeReview)
             {
-                BuildingCodeReviewEngine.Evaluate(doc, rules, opts, ref regFailures, result, moduleStatus, sink);
+                BuildingCodeReviewEngine.Evaluate(doc, rules, opts, ref regFailures, result, moduleStatus, sink, spatial);
             }
             else
             {
@@ -981,7 +1107,7 @@ namespace DrawingAudit.Engine
             {
                 long stId = st.Id.GetIdVal();
                 Element stType = doc.GetElement(st.GetTypeId());
-                string stName = (stType != null ? stType.Name : st.Name) ?? ("Stair " + stId);
+                string stName = (stType != null ? stType.Name : st.Name) ?? "樓梯";
                 bool isAccessible = ContainsIgnoreCase(stName, "無障礙") || ContainsIgnoreCase(st.Name, "無障礙");
                 double maxRiserCm = isAccessible ? reg.StairMaxRiserAccessibleCm : reg.StairMaxRiserGeneralCm;
                 double minTreadCm = reg.StairMinTreadCm;
@@ -998,7 +1124,7 @@ namespace DrawingAudit.Engine
                         "L1-REG-STAIR-RISER",
                         stairSeries,
                         string.Format(CultureInfo.InvariantCulture, "樓梯級高超出 {0:0.#} cm（實測 {1:F1} cm）：{2}", maxRiserCm, riserCm, stName),
-                        string.Format(CultureInfo.InvariantCulture, "StairId={0}，級深={1:F1} cm", stId, treadCm),
+                        string.Format(CultureInfo.InvariantCulture, "級深={0:F1} cm", treadCm),
                         "確認是否符合建築技術規則第33條適用欄別或調整梯階數。",
                         elementIds: new[] { stId });
                 }
@@ -1012,7 +1138,7 @@ namespace DrawingAudit.Engine
                         "L1-REG-STAIR-TREAD",
                         stairSeries,
                         string.Format(CultureInfo.InvariantCulture, "樓梯級深小於 {0:0.#} cm（實測 {1:F1} cm）：{2}", minTreadCm, treadCm, stName),
-                        "StairId=" + stId,
+                        "",
                         "核對樓梯級深是否符合第33條適用欄別。",
                         elementIds: new[] { stId });
                 }
@@ -1081,13 +1207,18 @@ namespace DrawingAudit.Engine
                             {
                                 headroomFail++;
                                 stairProblems++;
+                                Element stElem = doc.GetElement(st.Id);
+                                Element stTypeElem = stElem != null ? doc.GetElement(stElem.GetTypeId()) : null;
+                                string stLabel = (stTypeElem != null ? stTypeElem.Name : st.Name) ?? "樓梯";
+                                Element hitElem = hitElemId > 0 ? doc.GetElement(RevitCompat.ToElementId(hitElemId)) : null;
+                                string hitCat = (hitElem != null && hitElem.Category != null) ? hitElem.Category.Name : "構造元件";
                                 sink.Add(
                                     "BLOCKER",
                                     "L1_模型健康與法規",
                                     "L1-REG-STAIR-HEADROOM",
                                     stairSeries,
-                                    string.Format(CultureInfo.InvariantCulture, "樓梯垂直淨高疑似不足 {0:0.#} cm（實測約 {1:F1} cm）：Stair {2}", limitCm, minFoundCm, stId),
-                                    hitElemId > 0 ? ("上方障礙元件 ID：" + hitElemId) : "",
+                                    string.Format(CultureInfo.InvariantCulture, "樓梯垂直淨高疑似不足 {0:0.#} cm（實測約 {1:F1} cm）：{2}", limitCm, minFoundCm, stLabel),
+                                    hitElemId > 0 ? ("上方障礙：" + hitCat) : "",
                                     "檢查梯段上方大梁底或上層梯版底高程，並加上裝修厚度覆核。",
                                     elementIds: hitElemId > 0 ? new[] { stId, hitElemId } : new[] { stId });
                             }
@@ -1124,9 +1255,10 @@ namespace DrawingAudit.Engine
             string defaultPlanSeries,
             AuditResult result,
             List<ModuleStatusRow> moduleStatus,
-            IssueSink sink)
+            IssueSink sink,
+            SpatialLocationResolver spatial)
         {
-            // L2.1 Door/Window Blank or '?' Tags
+            // L2.1 Door/Window Blank or '?' Tags (grouped by view)
             foreach (var tagSpec in new[]
             {
                 new { Cat = BuiltInCategory.OST_DoorTags, Label = "門" },
@@ -1147,23 +1279,64 @@ namespace DrawingAudit.Engine
                 moduleStatus.Add(new ModuleStatusRow { Module = "Tags_" + tagSpec.Label, Status = "RAN", Note = "異常標籤數：" + badTags.Count });
                 if (badTags.Count > 0)
                 {
-                    IndependentTag first = badTags[0];
-                    sink.Add(
-                        "BLOCKER",
-                        "L2_圖表與元件對帳",
-                        "L2-TAG-BLANK",
-                        defaultPlanSeries,
-                        "發現 " + badTags.Count + " 個" + tagSpec.Label + "標籤顯示空白或 \"?\"",
-                        "範例標籤 ID：" + string.Join(", ", badTags.Take(5).Select(x => x.Id.GetIdVal())),
-                        "補齊門窗類型標記或標記參數，使圖面標籤正確顯示。",
-                        viewId: first.OwnerViewId != null ? first.OwnerViewId.GetIdVal() : 0,
-                        elementIds: badTags.Take(8).Select(x => x.Id.GetIdVal()));
+                    foreach (var grp in badTags.GroupBy(t => t.OwnerViewId != null ? t.OwnerViewId.GetIdVal() : 0).Take(15))
+                    {
+                        long vid = grp.Key;
+                        List<IndependentTag> grpList = grp.ToList();
+                        string vName = spatial.GetViewDisplayName(vid);
+                        if (string.IsNullOrEmpty(vName)) vName = "未知視圖";
+                        string sNum = spatial.GetSheetNumberForView(vid);
+                        string sName = spatial.GetSheetName(sNum);
+                        List<string> tagLocs = new List<string>();
+                        string firstLevel = "";
+                        string firstRoom = "";
+                        string firstGrid = "";
+                        foreach (IndependentTag t in grpList.Take(10))
+                        {
+                            SpatialResolution tr = spatial.ResolveElement(t);
+                            string subLoc = SpatialMath.ComposeLocation(tr.Level, tr.RoomName, tr.GridRef);
+                            string addStr = !string.IsNullOrEmpty(subLoc) ? subLoc : tr.Location;
+                            if (!string.IsNullOrEmpty(addStr) && !tagLocs.Contains(addStr))
+                            {
+                                tagLocs.Add(addStr);
+                                if (string.IsNullOrEmpty(firstLevel))
+                                {
+                                    firstLevel = tr.Level;
+                                    firstRoom = tr.RoomName;
+                                    firstGrid = tr.GridRef;
+                                }
+                            }
+                        }
+                        string viewLoc = (!string.IsNullOrEmpty(sNum)
+                            ? ("圖紙 " + sNum + (string.IsNullOrEmpty(sName) ? "" : " " + sName) + "｜")
+                            : "") + "視圖「" + vName + "」" + (tagLocs.Count > 0 ? "｜" + tagLocs[0] : "");
+                        string det = "視圖「" + vName + "」共 " + grpList.Count + " 處"
+                            + (tagLocs.Count > 0 ? "，代表位置：" + string.Join("；", tagLocs.Take(5)) : "");
+
+                        sink.Add(
+                            "BLOCKER",
+                            "L2_圖表與元件對帳",
+                            "L2-TAG-BLANK",
+                            !string.IsNullOrEmpty(sNum) ? ExtractSeries(sNum) : defaultPlanSeries,
+                            "發現 " + grpList.Count + " 個" + tagSpec.Label + "標籤顯示空白或 \"?\"（" + vName + "）",
+                            det,
+                            "補齊門窗類型標記或標記參數，使圖面標籤正確顯示。",
+                            sheetNumber: sNum,
+                            viewId: vid,
+                            elementIds: grpList.Take(8).Select(x => x.Id.GetIdVal()),
+                            location: viewLoc,
+                            level: firstLevel,
+                            roomName: firstRoom,
+                            gridRef: firstGrid,
+                            viewName: vName,
+                            sheetName: sName);
+                    }
                 }
             }
 
             // L2.2 Door & Window Type Mark / Legend / Schedule Cross-Check
-            AuditDoorWindowKind(doc, rules, BuiltInCategory.OST_Doors, "門", rules.DoorWindowAuditConfig?.Door, result, moduleStatus, sink);
-            AuditDoorWindowKind(doc, rules, BuiltInCategory.OST_Windows, "窗", rules.DoorWindowAuditConfig?.Window, result, moduleStatus, sink);
+            AuditDoorWindowKind(doc, rules, BuiltInCategory.OST_Doors, "門", rules.DoorWindowAuditConfig?.Door, result, moduleStatus, sink, spatial);
+            AuditDoorWindowKind(doc, rules, BuiltInCategory.OST_Windows, "窗", rules.DoorWindowAuditConfig?.Window, result, moduleStatus, sink, spatial);
 
             // L2.3 Unplaced / Unclosed Rooms
             List<Room> badRooms = new FilteredElementCollector(doc)
@@ -1183,16 +1356,29 @@ namespace DrawingAudit.Engine
                 if (rules.ScheduleSheetDefaults != null && rules.ScheduleSheetDefaults.TryGetValue("房間明細表", out string shDef))
                     schSheet = shDef;
 
+                List<string> badLocs = new List<string>();
+                SpatialResolution firstRes = null;
+                foreach (Room br in badRooms.Take(8))
+                {
+                    SpatialResolution rr = spatial.ResolveElement(br);
+                    if (firstRes == null) firstRes = rr;
+                    if (!string.IsNullOrEmpty(rr.Location) && !badLocs.Contains(rr.Location))
+                        badLocs.Add(rr.Location);
+                }
+
                 sink.Add(
                     "BLOCKER",
                     "L2_圖表與元件對帳",
                     "L2-SCH-UNCLOSED",
                     schSeries,
                     "模型含有 " + badRooms.Count + " 筆「未閉合／冗餘／未放置」房間",
-                    "範例房間：" + string.Join("、", badRooms.Take(6).Select(r => (r.Number + " " + r.Name).Trim() + " (" + r.Id.GetIdVal() + ")")),
+                    "異常房間位置：" + string.Join("；", badLocs),
                     "檢視房間明細表篩選「未放置／未閉合」，刪除多餘房間或修正牆／房間分隔線邊界。",
                     sheetNumber: schSheet,
-                    elementIds: badRooms.Take(10).Select(r => r.Id.GetIdVal()));
+                    elementIds: badRooms.Take(10).Select(r => r.Id.GetIdVal()),
+                    location: string.Join("；", badLocs.Take(3)),
+                    level: firstRes != null ? firstRes.Level : "",
+                    roomName: firstRes != null ? firstRes.RoomName : "");
             }
         }
 
@@ -1204,7 +1390,8 @@ namespace DrawingAudit.Engine
             DoorWindowKindConfig cfg,
             AuditResult result,
             List<ModuleStatusRow> moduleStatus,
-            IssueSink sink)
+            IssueSink sink,
+            SpatialLocationResolver spatial)
         {
             List<FamilyInstance> instances = new FilteredElementCollector(doc)
                 .OfCategory(cat)
@@ -1225,17 +1412,37 @@ namespace DrawingAudit.Engine
             {
                 string sev = blockers.Contains(checkName) ? "BLOCKER" : "WARNING";
                 string idStr = elemIds != null && elemIds.Count > 0 ? elemIds[0].ToString(CultureInfo.InvariantCulture) : "";
+
+                List<string> instLocs = spatial.DescribeSampleElements(elemIds, 4);
+                SpatialResolution firstInstRes = (elemIds != null && elemIds.Count > 0) ? spatial.ResolveElementId(elemIds[0]) : null;
+                string locStr = !string.IsNullOrEmpty(legendName)
+                    ? ("圖紙 " + sheetNum + "｜" + legendName + (!string.IsNullOrEmpty(mark) ? "（編號 " + mark + "）" : ""))
+                    : (instLocs.Count > 0
+                        ? (instLocs[0] + (elemIds != null && elemIds.Count > 1 ? "（等共 " + elemIds.Count + " 處）" : ""))
+                        : ("圖紙 " + sheetNum + (!string.IsNullOrEmpty(mark) ? "｜編號 " + mark : "")));
+                string enrichedDetail = detail ?? "";
+                if (instLocs.Count > 0)
+                {
+                    string locNote = "代表位置：" + string.Join("；", instLocs);
+                    enrichedDetail = string.IsNullOrEmpty(enrichedDetail) ? locNote : (enrichedDetail + "；" + locNote);
+                }
+
                 sink.Add(
                     sev,
                     "L2_圖表與元件對帳",
                     "L2-DW-" + kindLabel,
                     resolvedSeries,
                     "[" + kindLabel + "表] " + checkName + (!string.IsNullOrEmpty(mark) ? "（" + mark + "）" : ""),
-                    detail,
+                    enrichedDetail,
                     recAction,
                     sheetNumber: sheetNum,
                     viewId: viewId,
-                    elementIds: elemIds);
+                    elementIds: elemIds,
+                    location: locStr,
+                    level: firstInstRes != null ? firstInstRes.Level : "",
+                    roomName: firstInstRes != null ? firstInstRes.RoomName : "",
+                    gridRef: firstInstRes != null ? firstInstRes.GridRef : "",
+                    viewName: legendName ?? "");
                 result.DoorWindowRows.Add(new DoorWindowAuditRow
                 {
                     Severity = sev,
@@ -1245,7 +1452,8 @@ namespace DrawingAudit.Engine
                     SheetNumber = sheetNum ?? "",
                     LegendViewName = legendName ?? "",
                     ElementId = idStr,
-                    Detail = detail ?? ""
+                    Location = locStr,
+                    Detail = enrichedDetail
                 });
             }
 

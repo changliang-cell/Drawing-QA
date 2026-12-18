@@ -28,9 +28,23 @@ namespace DrawingAudit.Engine
             public XYZ CenterPoint { get; set; }
         }
 
+        private delegate void RecordCodeCheckFn(
+            string article,
+            string category,
+            string title,
+            string status,
+            int checkedCount,
+            int failCount,
+            string threshold,
+            string summary,
+            string detail,
+            IEnumerable<long> sampleIds = null,
+            IEnumerable<string> sampleLocations = null);
+
         private sealed class ModelContext
         {
             public Document Doc { get; set; }
+            public SpatialLocationResolver Spatial { get; set; }
             public AuditRules Rules { get; set; }
             public RegulatoryThresholdsConfig LegacyReg { get; set; }
             public BuildingCodeConfig Cfg { get; set; }
@@ -55,7 +69,8 @@ namespace DrawingAudit.Engine
             ref int regFailures,
             AuditResult result,
             List<ModuleStatusRow> moduleStatus,
-            FourLayerAuditEngine.IssueSink sink)
+            FourLayerAuditEngine.IssueSink sink,
+            SpatialLocationResolver spatial = null)
         {
             BuildingCodeConfig cfg = (rules.BuildingCodeConfig ?? new BuildingCodeConfig())
                 .ResolveEffective(opts.OccupancyOverride, rules.RegulatoryThresholds);
@@ -69,7 +84,7 @@ namespace DrawingAudit.Engine
             }
 
             bool run3d = opts.Run3DRaycastChecks && opts.RunStairHeadroomCheck;
-            ModelContext ctx = BuildContext(doc, rules, cfg, run3d);
+            ModelContext ctx = BuildContext(doc, rules, cfg, run3d, spatial ?? new SpatialLocationResolver(doc));
             moduleStatus.Add(new ModuleStatusRow
             {
                 Module = "Layer5_BuildingCodeReview",
@@ -87,9 +102,18 @@ namespace DrawingAudit.Engine
                 string threshold,
                 string summary,
                 string detail,
-                IEnumerable<long> sampleIds = null)
+                IEnumerable<long> sampleIds = null,
+                IEnumerable<string> explicitSampleLocations = null)
             {
                 List<long> ids = sampleIds != null ? sampleIds.Where(x => x > 0).Distinct().Take(12).ToList() : new List<long>();
+                List<string> locs = explicitSampleLocations != null
+                    ? explicitSampleLocations.Where(x => !string.IsNullOrWhiteSpace(x)).Distinct().Take(8).ToList()
+                    : new List<string>();
+                if (locs.Count == 0 && ids.Count > 0 && ctx.Spatial != null)
+                {
+                    locs = ctx.Spatial.DescribeSampleElements(ids, 6);
+                }
+
                 result.BuildingCodeChecks.Add(new BuildingCodeCheckRow
                 {
                     Article = article,
@@ -101,7 +125,8 @@ namespace DrawingAudit.Engine
                     Threshold = threshold,
                     Summary = summary,
                     Detail = detail,
-                    SampleElementIds = ids
+                    SampleElementIds = ids,
+                    SampleLocations = locs
                 });
                 result.Regulatory.Add(new RegulatoryRow
                 {
@@ -110,10 +135,6 @@ namespace DrawingAudit.Engine
                     Summary = summary,
                     Detail = string.IsNullOrEmpty(detail) ? ("基準：" + threshold) : (detail + "（基準：" + threshold + "）")
                 });
-                if (status == "WARNING" || status == "BLOCKER")
-                {
-                    // tracked via regFailures ref
-                }
             }
 
             int localRegFails = 0;
@@ -145,7 +166,7 @@ namespace DrawingAudit.Engine
             }
         }
 
-        private static ModelContext BuildContext(Document doc, AuditRules rules, BuildingCodeConfig cfg, bool run3d)
+        private static ModelContext BuildContext(Document doc, AuditRules rules, BuildingCodeConfig cfg, bool run3d, SpatialLocationResolver spatial)
         {
             List<Level> levels = new FilteredElementCollector(doc)
                 .OfClass(typeof(Level))
@@ -204,6 +225,7 @@ namespace DrawingAudit.Engine
             return new ModelContext
             {
                 Doc = doc,
+                Spatial = spatial,
                 Rules = rules,
                 LegacyReg = rules.RegulatoryThresholds ?? new RegulatoryThresholdsConfig(),
                 Cfg = cfg,
@@ -433,7 +455,7 @@ namespace DrawingAudit.Engine
         private static void CheckRoomClearHeights(
             ModelContext ctx,
             ref int regFailures,
-            Action<string, string, string, string, int, int, string, string, string, IEnumerable<long>> record,
+            RecordCodeCheckFn record,
             FourLayerAuditEngine.IssueSink sink)
         {
             List<Room> habitable = ctx.PlacedRooms
@@ -517,7 +539,7 @@ namespace DrawingAudit.Engine
                     if (sev == "BLOCKER") blockers++;
                     sink.Add(sev, LAYER_L5, "CODE-32-ROOM-HEIGHT", defaultSeries,
                         string.Format(CultureInfo.InvariantCulture, "[§32] 居室淨高不足 {0:0.#} cm（實測 {1:F1} cm）：{2} {3}", reqCm, measuredCm, lvlName, rLabel),
-                        "量測來源：" + sourceNote + "；RoomId=" + rid,
+                        "量測來源：" + sourceNote,
                         "調整天花板高程、梁底高程或 Room 上限參數，確認居室淨高符合建技規 §32。",
                         elementIds: new[] { rid });
                 }
@@ -538,7 +560,7 @@ namespace DrawingAudit.Engine
         private static void CheckStairGeometryAndLandings(
             ModelContext ctx,
             ref int regFailures,
-            Action<string, string, string, string, int, int, string, string, string, IEnumerable<long>> record,
+            RecordCodeCheckFn record,
             FourLayerAuditEngine.IssueSink sink)
         {
             string stairSeries = string.IsNullOrWhiteSpace(ctx.Rules.StairSeries) ? "STAIR" : ctx.Rules.StairSeries;
@@ -579,7 +601,7 @@ namespace DrawingAudit.Engine
                     failIds.Add(stId);
                     sink.Add("WARNING", LAYER_L5, "CODE-33-STAIR-RISER", stairSeries,
                         string.Format(CultureInfo.InvariantCulture, "[§33] 樓梯級高超出 {0:0.#} cm（實測 {1:F1} cm）：{2}", maxRiserCm, riserCm, stName),
-                        string.Format(CultureInfo.InvariantCulture, "StairId={0}，級深={1:F1} cm（{2}）", stId, treadCm, isAcc ? "無障礙" : "一般/第" + ctx.Cfg.Article33Column + "類"),
+                        string.Format(CultureInfo.InvariantCulture, "級深={0:F1} cm（{1}）", treadCm, isAcc ? "無障礙" : "一般/第" + ctx.Cfg.Article33Column + "類"),
                         "增加梯階數或調整樓層高差以符合建技規 §33。",
                         elementIds: new[] { stId });
                 }
@@ -590,7 +612,7 @@ namespace DrawingAudit.Engine
                     failIds.Add(stId);
                     sink.Add("WARNING", LAYER_L5, "CODE-33-STAIR-TREAD", stairSeries,
                         string.Format(CultureInfo.InvariantCulture, "[§33] 樓梯級深小於 {0:0.#} cm（實測 {1:F1} cm）：{2}", minTreadCm, treadCm, stName),
-                        "StairId=" + stId,
+                        string.Format(CultureInfo.InvariantCulture, "級高={0:F1} cm（{1}）", riserCm, isAcc ? "無障礙" : "一般/第" + ctx.Cfg.Article33Column + "類"),
                         "調整級深參數或重新設計梯段長度。",
                         elementIds: new[] { stId });
                 }
@@ -622,7 +644,7 @@ namespace DrawingAudit.Engine
                         failIds.Add(stId);
                         sink.Add("WARNING", LAYER_L5, "CODE-33-STAIR-WIDTH", stairSeries,
                             string.Format(CultureInfo.InvariantCulture, "[§33] 梯段實測寬度不足 {0:0} cm（ActualRunWidth={1:F1} cm）：{2}", colWidthCm, actualWidthCm, stName),
-                            "StairId=" + stId + ", RunId=" + runId + "（依 ActualRunWidth 檢討，非類型最小寬度）",
+                            "依梯段實際寬度 (ActualRunWidth) 檢討，非類型最小寬度",
                             "加寬梯段或確認該樓梯適用第33條欄別。",
                             elementIds: new[] { stId, runId });
                     }
@@ -634,7 +656,7 @@ namespace DrawingAudit.Engine
                         failIds.Add(stId);
                         sink.Add("WARNING", LAYER_L5, "CODE-34-STAIR-RUN-RISE", stairSeries,
                             string.Format(CultureInfo.InvariantCulture, "[§34] 單段直行梯高度超過 {0:0} cm（實測 {1:F1} cm）未設轉折平台：{2}", colMaxRiseCm, runRiseCm, stName),
-                            "StairId=" + stId + ", RunId=" + runId,
+                            "單梯段高差未在規定高度內設置中間轉折平台",
                             "於高度每達 " + colMaxRiseCm + " cm 內增設中間平台。",
                             elementIds: new[] { stId, runId });
                     }
@@ -656,7 +678,7 @@ namespace DrawingAudit.Engine
         private static void CheckStairHeadroom3D(
             ModelContext ctx,
             ref int regFailures,
-            Action<string, string, string, string, int, int, string, string, string, IEnumerable<long>> record,
+            RecordCodeCheckFn record,
             FourLayerAuditEngine.IssueSink sink)
         {
             double limitCm = ctx.LegacyReg.StairMinHeadroomCm > 0 ? ctx.LegacyReg.StairMinHeadroomCm : 190.0;
@@ -737,12 +759,21 @@ namespace DrawingAudit.Engine
                 {
                     fails++;
                     failIds.Add(stId);
+                    SpatialResolution sLoc = ctx.Spatial.ResolveElement(st);
+                    string stLabel = !string.IsNullOrEmpty(sLoc.ElementDesc) ? sLoc.ElementDesc : "樓梯";
+                    Element hitEl = hitElemId > 0 ? ctx.Doc.GetElement(RevitCompat.ToElementId(hitElemId)) : null;
+                    string hitDesc = hitEl != null ? ctx.Spatial.BuildElementDesc(hitEl) : (hitElemId > 0 ? "上方結構／連結構件" : "");
                     List<long> relIds = hitElemId > 0 ? new List<long> { stId, hitElemId } : new List<long> { stId };
                     sink.Add("BLOCKER", LAYER_L5, "CODE-35-STAIR-HEADROOM", stairSeries,
-                        string.Format(CultureInfo.InvariantCulture, "[§35] 樓梯垂直淨高不足 {0:0} cm（實測約 {1:F1} cm）：Stair {2}", limitCm, minClearCm, stId),
-                        hitElemId > 0 ? ("上方障礙元件 ID：" + hitElemId + "（已取 3 測點最不利值）") : "依梯段多點射線取最不利值",
+                        string.Format(CultureInfo.InvariantCulture, "[§35] 樓梯垂直淨高不足 {0:0} cm（實測約 {1:F1} cm）：{2}", limitCm, minClearCm, stLabel),
+                        !string.IsNullOrEmpty(hitDesc) ? ("上方障礙構件：" + hitDesc + "（已取 3 測點最不利值）") : "依梯段多點射線取最不利值",
                         "調整上層大梁底或上層梯版底高程，並核對裝修完成面厚度。",
-                        elementIds: relIds);
+                        elementIds: relIds,
+                        location: sLoc.Location,
+                        level: sLoc.Level,
+                        roomName: sLoc.RoomName,
+                        gridRef: sLoc.GridRef,
+                        elementDesc: stLabel);
                 }
             }
 
@@ -807,7 +838,7 @@ namespace DrawingAudit.Engine
         private static void CheckStairRailings(
             ModelContext ctx,
             ref int regFailures,
-            Action<string, string, string, string, int, int, string, string, string, IEnumerable<long>> record,
+            RecordCodeCheckFn record,
             FourLayerAuditEngine.IssueSink sink)
         {
             HashSet<long> stairIdSet = new HashSet<long>(ctx.StairsList.Select(s => s.Id.GetIdVal()));
@@ -836,9 +867,11 @@ namespace DrawingAudit.Engine
                 {
                     fails++;
                     failIds.Add(rid);
+                    ElementType rType = ctx.Doc.GetElement(r.GetTypeId()) as ElementType;
+                    string rName = (rType != null ? rType.Name : r.Name) ?? "樓梯扶手";
                     sink.Add("WARNING", LAYER_L5, "CODE-36-RAILING-HEIGHT", stairSeries,
-                        string.Format(CultureInfo.InvariantCulture, "[§36] 樓梯扶手高度不足 {0:0} cm（實測 {1:F1} cm）：Railing {2}", ctx.Cfg.StairMinRailingHeightCm, hCm, rid),
-                        "HostStairId=" + r.HostId.GetIdVal(),
+                        string.Format(CultureInfo.InvariantCulture, "[§36] 樓梯扶手高度不足 {0:0} cm（實測 {1:F1} cm）：{2}", ctx.Cfg.StairMinRailingHeightCm, hCm, rName),
+                        "附掛於樓梯梯段／平台",
                         "調整欄杆類型 TopRailHeight 至 ≥ 75 cm（無障礙雙道扶手 85/65 cm）。",
                         elementIds: new[] { rid });
                 }
@@ -858,7 +891,7 @@ namespace DrawingAudit.Engine
         private static void CheckSanitaryFixtures(
             ModelContext ctx,
             ref int regFailures,
-            Action<string, string, string, string, int, int, string, string, string, IEnumerable<long>> record,
+            RecordCodeCheckFn record,
             FourLayerAuditEngine.IssueSink sink)
         {
             List<FamilyInstance> fixtures = new FilteredElementCollector(ctx.Doc)
@@ -934,13 +967,14 @@ namespace DrawingAudit.Engine
                 regFailures++;
                 sink.Add("WARNING", LAYER_L5, "CODE-37-SANITARY", "MODEL",
                     "[§37] 衛浴設備估算數量可能不足：" + summary, detail,
-                    "確認無障礙廁所、性別比例與連結水電模型內之衛浴設備數是否補齊。");
+                    "確認無障礙廁所、性別比例與連結水電模型內之衛浴設備數是否補齊。",
+                    location: "全案衛生設備配置");
             }
 
             record("建技規 §37", "衛生設備", "衛生設備基本配置數量", failTypes > 0 ? "WARNING" : "PASS",
                 fixtures.Count, failTypes,
                 string.Format(CultureInfo.InvariantCulture, "估算 WC≥{0}、小便≥{1}、盆≥{2}", reqTotalWc, reqMaleUrinal, reqLav),
-                summary, detail, null);
+                summary, detail, null, failTypes > 0 ? new[] { "全案衛生設備配置" } : null);
         }
 
         // =========================================================================
@@ -949,7 +983,7 @@ namespace DrawingAudit.Engine
         private static void CheckGuardrailHeights(
             ModelContext ctx,
             ref int regFailures,
-            Action<string, string, string, string, int, int, string, string, string, IEnumerable<long>> record,
+            RecordCodeCheckFn record,
             FourLayerAuditEngine.IssueSink sink)
         {
             HashSet<long> stairIdSet = new HashSet<long>(ctx.StairsList.Select(s => s.Id.GetIdVal()));
@@ -982,8 +1016,10 @@ namespace DrawingAudit.Engine
                 {
                     fails++;
                     failIds.Add(rid);
+                    ElementType rType = ctx.Doc.GetElement(r.GetTypeId()) as ElementType;
+                    string rName = (rType != null ? rType.Name : r.Name) ?? "防墜欄杆";
                     sink.Add("WARNING", LAYER_L5, "CODE-38-GUARDRAIL-HEIGHT", defaultSeries,
-                        string.Format(CultureInfo.InvariantCulture, "[§38] 欄杆高度不足 {0:0} cm（實測 {1:F1} cm，樓高 {2:F1} m）：Railing {3}", reqCm, hCm, elevM, rid),
+                        string.Format(CultureInfo.InvariantCulture, "[§38] 欄杆高度不足 {0:0} cm（實測 {1:F1} cm，樓高 {2:F1} m）：{3}", reqCm, hCm, elevM, rName),
                         "若附設於女兒牆或矮牆頂面，應連同牆高合併計算。",
                         "確認完成面至欄杆頂高度達 110 cm（10層/27m以上達 120 cm）。",
                         elementIds: new[] { rid });
@@ -1004,7 +1040,7 @@ namespace DrawingAudit.Engine
         private static void CheckDaylightArea(
             ModelContext ctx,
             ref int regFailures,
-            Action<string, string, string, string, int, int, string, string, string, IEnumerable<long>> record,
+            RecordCodeCheckFn record,
             FourLayerAuditEngine.IssueSink sink)
         {
             List<Room> habitable = ctx.PlacedRooms
@@ -1128,7 +1164,7 @@ namespace DrawingAudit.Engine
         private static void CheckExteriorOpeningsAndSetbacks(
             ModelContext ctx,
             ref int regFailures,
-            Action<string, string, string, string, int, int, string, string, string, IEnumerable<long>> record,
+            RecordCodeCheckFn record,
             FourLayerAuditEngine.IssueSink sink)
         {
             List<OpeningRecord> extWindows = ctx.Windows.Where(w => w.IsExteriorWall).ToList();
@@ -1160,7 +1196,7 @@ namespace DrawingAudit.Engine
                         failIds.Add(w.Id);
                         sink.Add("WARNING", LAYER_L5, "CODE-45-SILL-HEIGHT", defaultSeries,
                             string.Format(CultureInfo.InvariantCulture, "[§45⑤] 樓上外窗窗台高不足 {0:0} cm（實測 {1:F1} cm）：{2}", reqSillCm, w.SillCm, w.TypeAndFamilyName),
-                            string.Format(CultureInfo.InvariantCulture, "WindowId={0}（樓高 {1:F1} m），若設防護欄杆或防墜開啟限制器可免。", w.Id, w.LevelElevM),
+                            string.Format(CultureInfo.InvariantCulture, "所在樓高 {0:F1} m，若設防護欄杆或防墜開啟限制器可免。", w.LevelElevM),
                             "確認住宅/學校/醫院用途適用性及安全防墜護欄設置。",
                             elementIds: new[] { w.Id });
                     }
@@ -1182,7 +1218,7 @@ namespace DrawingAudit.Engine
                         failIds.Add(op.Id);
                         sink.Add("WARNING", LAYER_L5, "CODE-45-BOUNDARY-DIST", defaultSeries,
                             string.Format(CultureInfo.InvariantCulture, "[§45①] 外牆開口距地界僅 {0:F2} m（< {1:F1} m）：{2}", distM, ctx.Cfg.ExteriorOpeningMinBoundaryDistM, op.TypeAndFamilyName),
-                            "ElementId=" + op.Id + "（若該側緊鄰道路或永久空地則免受鄰地限制）",
+                            "面臨地界距離未達退縮基準（若該側緊鄰道路或永久空地則免受鄰地限制）",
                             "核對是否面臨鄰地境界線，改設距界 ≥ 1.0 m 或採用不透視固定玻璃磚。",
                             elementIds: new[] { op.Id });
                     }
@@ -1196,7 +1232,7 @@ namespace DrawingAudit.Engine
                             failIds.Add(op.Id);
                             sink.Add("WARNING", LAYER_L5, "CODE-110-FIRE-SETBACK", defaultSeries,
                                 string.Format(CultureInfo.InvariantCulture, "[§110] 退縮 < {0:F1} m（實測 {1:F2} m）應設 1 小時防火門窗：{2}", ctx.Cfg.ExteriorFireSetback1HrM, distM, op.TypeAndFamilyName),
-                                "ElementId=" + op.Id + "，未於防火等級參數或類型名稱見 1HR/60A 標示",
+                                "未於防火等級參數或類型名稱見 1HR/60A 標示",
                                 "確認是否鄰接 ≥ 6m 道路／空地或具備 1 小時以上防火時效門窗（若居室開口 ≤ 3m² 且有半小時區劃得適用例外）。",
                                 elementIds: new[] { op.Id });
                         }
@@ -1210,7 +1246,7 @@ namespace DrawingAudit.Engine
                             failIds.Add(op.Id);
                             sink.Add("WARNING", LAYER_L5, "CODE-110-FIRE-SETBACK", defaultSeries,
                                 string.Format(CultureInfo.InvariantCulture, "[§110] 退縮 {0:F1}~{1:F1} m（實測 {2:F2} m）應設半小時防火門窗：{3}", ctx.Cfg.ExteriorFireSetback1HrM, ctx.Cfg.ExteriorFireSetbackHalfHrM, distM, op.TypeAndFamilyName),
-                                "ElementId=" + op.Id,
+                                "未於防火等級參數或類型名稱見半小時／30分鐘防火時效標示",
                                 "核對該開口防火時效（≥30 分鐘）或是否鄰接 ≥ 6m 道路／適用 §110 例外規定。",
                                 elementIds: new[] { op.Id });
                         }
@@ -1321,7 +1357,7 @@ namespace DrawingAudit.Engine
         private static void CheckParkingCompliance(
             ModelContext ctx,
             ref int regFailures,
-            Action<string, string, string, string, int, int, string, string, string, IEnumerable<long>> record,
+            RecordCodeCheckFn record,
             FourLayerAuditEngine.IssueSink sink)
         {
             List<FamilyInstance> stalls = new FilteredElementCollector(ctx.Doc)
@@ -1401,7 +1437,7 @@ namespace DrawingAudit.Engine
                         failIds.Add(id);
                         sink.Add("WARNING", LAYER_L5, "CODE-60-PARKING-SIZE", defaultSeries,
                             string.Format(CultureInfo.InvariantCulture, "[§60/無障礙] 車位尺寸不足 {0:0}×{1:0} cm（實測 {2:F0}×{3:F0} cm）：{4}", reqW, reqL, widthCm, lengthCm, sym != null ? sym.Name : fi.Name),
-                            "ParkingId=" + id,
+                            "車位類型：" + typeText,
                             "確認是否為斜向車位或調整車位尺寸達法規下限。",
                             elementIds: new[] { id });
                     }
@@ -1426,9 +1462,11 @@ namespace DrawingAudit.Engine
                                     clearFails++;
                                     failIds.Add(id);
                                     long hitId = rc.GetReference().ElementId.GetIdVal();
+                                    Element hitElem = hitId > 0 ? ctx.Doc.GetElement(rc.GetReference().ElementId) : null;
+                                    string hitDesc = (hitElem != null && ctx.Spatial != null) ? ctx.Spatial.BuildElementDesc(hitElem) : "";
                                     sink.Add("WARNING", LAYER_L5, "CODE-62-PARKING-CLEARANCE", defaultSeries,
-                                        string.Format(CultureInfo.InvariantCulture, "[§62] 車位上方淨高不足 {0:0} cm（實測 {1:F1} cm）：Parking {2}", reqClearCm, clearCm, id),
-                                        "上方障礙元件 ID：" + hitId + "（含結構梁／版／天花／MEP 幹管）",
+                                        string.Format(CultureInfo.InvariantCulture, "[§62] 車位上方淨高不足 {0:0} cm（實測 {1:F1} cm）：{2}", reqClearCm, clearCm, sym != null ? sym.Name : fi.Name),
+                                        "上方障礙：" + (string.IsNullOrEmpty(hitDesc) ? "構造／管線構件" : hitDesc) + "（含結構梁／版／天花／MEP 幹管）",
                                         "核對梁底或管線底高程，確保停車空間淨高符合 §62。",
                                         elementIds: hitId > 0 ? new[] { id, hitId } : new[] { id });
                                     break;
@@ -1447,7 +1485,7 @@ namespace DrawingAudit.Engine
                 sink.Add("WARNING", LAYER_L5, "CODE-59-PARKING-COUNT", defaultSeries,
                     string.Format(CultureInfo.InvariantCulture, "[§59] 汽車位數({0})低於依第{1}類面積估算之法定需求({2} 輛)", totalCars, ctx.Cfg.ParkingUsageCategory, reqStatutoryCars),
                     string.Format(CultureInfo.InvariantCulture, "已排除免計面積後可計面積約 {0:F0} m²（{1}）", effAreaM2, ctx.Cfg.IsUrbanPlanning ? "都市計畫內" : "都市計畫外"),
-                    "核對免計面積項目、多用途計算或增設停車位。", null);
+                    "核對免計面積項目、多用途計算或增設停車位。", null, location: "全案停車空間");
             }
 
             int reqAccCars = totalCars > 0 ? Math.Max(1, (int)Math.Ceiling(totalCars * ctx.Cfg.AccessibleParkingMinRatio)) : 0;
@@ -1457,7 +1495,7 @@ namespace DrawingAudit.Engine
                 sink.Add("WARNING", LAYER_L5, "CODE-167-ACCESSIBLE-PARKING", defaultSeries,
                     string.Format(CultureInfo.InvariantCulture, "[§167-6] 無障礙汽車位數({0})低於比例估算需求({1} 輛)", accCars, reqAccCars),
                     string.Format(CultureInfo.InvariantCulture, "總汽車位={0}，預設最低比例={1:P1}", totalCars, ctx.Cfg.AccessibleParkingMinRatio),
-                    "確認行動不便者專用車位標示與數量是否符合 §167-6。", null);
+                    "確認行動不便者專用車位標示與數量是否符合 §167-6。", null, location: "全案無障礙停車空間");
             }
 
             int totalFails = sizeFails + clearFails + countFails;
@@ -1472,7 +1510,7 @@ namespace DrawingAudit.Engine
             record("建技規 §59·§60·§62·§167-6", "停車空間", "停車位尺寸、法定數量與淨高",
                 totalFails > 0 ? "WARNING" : "PASS", stalls.Count, totalFails,
                 string.Format(CultureInfo.InvariantCulture, "一般 250×550／無障礙 350×550 cm／淨高 ≥ {0:0} cm", ctx.Cfg.ParkingMinClearHeightCm),
-                summary, detail, failIds);
+                summary, detail, failIds, failIds.Count == 0 && countFails > 0 ? new[] { "全案停車空間" } : null);
         }
 
         private static void GetParkingRuleParams(int cat, bool urban, out double freeM2, out double perCarM2)
@@ -1526,7 +1564,7 @@ namespace DrawingAudit.Engine
         private static void CheckBeamClearHeight3D(
             ModelContext ctx,
             ref int regFailures,
-            Action<string, string, string, string, int, int, string, string, string, IEnumerable<long>> record,
+            RecordCodeCheckFn record,
             FourLayerAuditEngine.IssueSink sink)
         {
             double reqMm = ctx.LegacyReg.BeamMinClearHeightMm > 0 ? ctx.LegacyReg.BeamMinClearHeightMm : 2100.0;
@@ -1589,6 +1627,7 @@ namespace DrawingAudit.Engine
             int fails = 0;
             double globalMinMm = double.MaxValue;
             List<long> failIds = new List<long>();
+            List<string> beamSampleLocs = new List<string>();
 
             foreach (var beam in candidateBeams.Take(250))
             {
@@ -1614,13 +1653,26 @@ namespace DrawingAudit.Engine
                 {
                     fails++;
                     if (beam.Item5 == "主模型") failIds.Add(beam.Item1);
+                    XYZ midPt = 0.5 * (beam.Item3 + beam.Item4);
+                    SpatialResolution bLoc = ctx.Spatial != null ? ctx.Spatial.ResolvePoint(midPt) : new SpatialResolution();
+                    string locDisplay = !string.IsNullOrEmpty(bLoc.Location) ? bLoc.Location : ("來源：" + beam.Item5);
+                    if (beamSampleLocs.Count < 6 && !string.IsNullOrEmpty(bLoc.Location) && !beamSampleLocs.Contains(bLoc.Location))
+                    {
+                        beamSampleLocs.Add(bLoc.Location);
+                    }
                     if (fails <= 30)
                     {
                         sink.Add("WARNING", LAYER_L5, "CODE-62-BEAM-CLEAR", "MODEL",
                             string.Format(CultureInfo.InvariantCulture, "[§62/§32] 梁下淨高不足 {0:0} mm（實測 {1:F0} mm）：{2}", reqMm, beamMinMm, beam.Item2),
-                            string.Format(CultureInfo.InvariantCulture, "BeamId={0}（來源：{1}）", beam.Item1, beam.Item5),
+                            string.Format(CultureInfo.InvariantCulture, "來源：{0} ｜ 位置：{1}", beam.Item5, locDisplay),
                             "確認該處是否屬設備夾層、非通道上方或需調整結構梁深與高程。",
-                            elementIds: beam.Item5 == "主模型" ? new[] { beam.Item1 } : null);
+                            elementIds: beam.Item5 == "主模型" ? new[] { beam.Item1 } : null,
+                            location: locDisplay,
+                            level: bLoc.Level,
+                            roomName: bLoc.RoomName,
+                            gridRef: bLoc.GridRef,
+                            elementDesc: beam.Item2,
+                            worldPoint: midPt);
                     }
                 }
             }
@@ -1633,7 +1685,8 @@ namespace DrawingAudit.Engine
                     ? string.Format(CultureInfo.InvariantCulture, "檢查 {0} 支梁，{1} 支低於 {2:0} mm（最小 {3:F0} mm）", checkedCount, fails, reqMm, globalMinMm < double.MaxValue ? globalMinMm : 0)
                     : string.Format(CultureInfo.InvariantCulture, "檢查 {0} 支梁（最小 {1:F0} mm），全數合格", checkedCount, globalMinMm < double.MaxValue ? globalMinMm : 0),
                 "掃描樓層：" + string.Join("、", targetLevels.Select(l => l.Name)) + "（含已載入連結結構梁與樓板）。",
-                failIds);
+                failIds,
+                beamSampleLocs);
         }
 
         private static void CollectBeamsFromDoc(
@@ -1684,7 +1737,7 @@ namespace DrawingAudit.Engine
         private static void CheckCorridorAndEgressStairs(
             ModelContext ctx,
             ref int regFailures,
-            Action<string, string, string, string, int, int, string, string, string, IEnumerable<long>> record,
+            RecordCodeCheckFn record,
             FourLayerAuditEngine.IssueSink sink)
         {
             string defaultSeries = string.IsNullOrWhiteSpace(ctx.Rules.DefaultPlanSeries) ? "PLAN" : ctx.Rules.DefaultPlanSeries;
@@ -1692,6 +1745,7 @@ namespace DrawingAudit.Engine
 
             int fails = 0;
             List<long> failIds = new List<long>();
+            List<string> extraLocs = new List<string>();
             double minFoundMm = double.MaxValue;
             double reqSingleMm = ctx.Cfg.CorridorSingleSidedMinWidthMm;
             double reqDoubleMm = ctx.Cfg.CorridorDoubleSidedMinWidthMm;
@@ -1748,14 +1802,23 @@ namespace DrawingAudit.Engine
                 {
                     stairCountFails++;
                     fails++;
+                    string sLoc = lvl.Name + "（直通梯不足）";
+                    extraLocs.Add(sLoc);
                     sink.Add("WARNING", LAYER_L5, "CODE-95-STAIR-COUNT", defaultSeries,
                         string.Format(CultureInfo.InvariantCulture, "[§95] {0} 直通樓梯僅 {1} 座（應設 ≥ 2 座）：居室面積 {2:F0} m²", lvl.Name, touchingStairs, habArea),
                         string.Format(CultureInfo.InvariantCulture, "地上總層數約 {0} 層，依 §95 檢核雙向逃生條件。", aboveGroundLevels),
-                        "確認連結模型樓梯或補設第二座直通安全梯。", null);
+                        "確認連結模型樓梯或補設第二座直通安全梯。", null, location: sLoc);
                 }
             }
 
             if (fails > 0) regFailures++;
+            List<string> mergedLocs = ctx.Spatial != null && failIds.Count > 0
+                ? ctx.Spatial.DescribeSampleElements(failIds, 5)
+                : new List<string>();
+            foreach (string el in extraLocs)
+            {
+                if (mergedLocs.Count < 6 && !mergedLocs.Contains(el)) mergedLocs.Add(el);
+            }
             string status = fails > 0 ? "WARNING" : (corridors.Count == 0 && stairCountFails == 0 ? "MANUAL" : "PASS");
             record("建技規 §92·§95", "避難與動線", "走廊淨寬與直通樓梯數量", status,
                 corridors.Count, fails,
@@ -1764,7 +1827,8 @@ namespace DrawingAudit.Engine
                     ? string.Format(CultureInfo.InvariantCulture, "分析 {0} 處走廊（最小 {1:F0} mm）；直通梯檢討異常 {2} 層", corridors.Count, minFoundMm < double.MaxValue ? minFoundMm : 0, stairCountFails)
                     : ("模型未標示含走廊關鍵字之 Room；直通梯異常 " + stairCountFails + " 層"),
                 "採 Segment-First 平行牆線段配對算法量測走廊淨寬。",
-                failIds);
+                failIds,
+                mergedLocs.Count > 0 ? mergedLocs : null);
         }
 
         private static double ComputeCorridorMinWidthMm(Room cor, SpatialElementBoundaryOptions bOpts, out string method)
@@ -1846,7 +1910,7 @@ namespace DrawingAudit.Engine
         private static void CheckSmokeAndFloorOpenings(
             ModelContext ctx,
             ref int regFailures,
-            Action<string, string, string, string, int, int, string, string, string, IEnumerable<long>> record,
+            RecordCodeCheckFn record,
             FourLayerAuditEngine.IssueSink sink)
         {
             string defaultSeries = string.IsNullOrWhiteSpace(ctx.Rules.DefaultPlanSeries) ? "PLAN" : ctx.Rules.DefaultPlanSeries;
@@ -1939,6 +2003,7 @@ namespace DrawingAudit.Engine
             }
 
             // 消防 §4 無開口樓層檢核（全層面積 >= 1000 m²）
+            List<string> windowlessLocs = new List<string>();
             foreach (Level lvl in ctx.Levels)
             {
                 long lid = lvl.Id.GetIdVal();
@@ -1958,15 +2023,24 @@ namespace DrawingAudit.Engine
                 if (effOpenM2 < reqFloorOpenM2 - 0.05)
                 {
                     windowlessFails++;
+                    string wLoc = lvl.Name + "（全層外牆開口）";
+                    windowlessLocs.Add(wLoc);
                     sink.Add("WARNING", LAYER_L5, "CODE-FIRE4-WINDOWLESS-FLOOR", defaultSeries,
                         string.Format(CultureInfo.InvariantCulture, "[消防§4+§28③] 疑似無開口樓層：{0}（有效開口 {1:F2} m² < 1/30 樓地板 {2:F2} m²）", lvl.Name, effOpenM2, reqFloorOpenM2),
                         string.Format(CultureInfo.InvariantCulture, "該層房間面積 {0:F0} m²（≥ {1:0} m²），達消防設置標準無開口樓層排煙義務門檻。", floorAreaM2, ctx.Cfg.WindowlessFloorAreaThresholdM2),
-                        "核對大型搶救開口(直徑≥1m或75×120cm)與機械排煙設備配置。", null);
+                        "核對大型搶救開口(直徑≥1m或75×120cm)與機械排煙設備配置。", null, location: wLoc);
                 }
             }
 
             int totalFails = smokeFails + zoneFails + windowlessFails;
             if (totalFails > 0) regFailures++;
+            List<string> mergedSmokeLocs = ctx.Spatial != null && failIds.Count > 0
+                ? ctx.Spatial.DescribeSampleElements(failIds, 5)
+                : new List<string>();
+            foreach (string wl in windowlessLocs)
+            {
+                if (mergedSmokeLocs.Count < 6 && !mergedSmokeLocs.Contains(wl)) mergedSmokeLocs.Add(wl);
+            }
             string status = totalFails > 0 ? "WARNING" : (largeRooms.Count == 0 ? "MANUAL" : "PASS");
             record("建技規 §100·§101／消防 §4·§28", "防煙與排煙", "排煙窗有效面積與無開口樓層", status,
                 largeRooms.Count, totalFails,
@@ -1975,7 +2049,8 @@ namespace DrawingAudit.Engine
                     ? string.Format(CultureInfo.InvariantCulture, "檢討 {0} 間大於 50 m² 居室：排煙不足 {1}、區劃超限 {2}、無開口層 {3}", largeRooms.Count, smokeFails, zoneFails, windowlessFails)
                     : "未檢出大於 50 m² 居室 Room",
                 "窗型係數：推射/平開=1.0、橫拉/百葉=0.5、固定=0（無機械排煙假設；採機械排煙者請人工豁免）。",
-                failIds);
+                failIds,
+                mergedSmokeLocs.Count > 0 ? mergedSmokeLocs : null);
         }
 
         private static double ResolveSmokeWindowFactor(string name)
@@ -1991,7 +2066,7 @@ namespace DrawingAudit.Engine
         private static void CheckAccessibleDoorsAndRamps(
             ModelContext ctx,
             ref int regFailures,
-            Action<string, string, string, string, int, int, string, string, string, IEnumerable<long>> record,
+            RecordCodeCheckFn record,
             FourLayerAuditEngine.IssueSink sink)
         {
             string defaultSeries = string.IsNullOrWhiteSpace(ctx.Rules.DefaultPlanSeries) ? "PLAN" : ctx.Rules.DefaultPlanSeries;
@@ -2015,7 +2090,7 @@ namespace DrawingAudit.Engine
                     {
                         sink.Add("WARNING", LAYER_L5, "CODE-167-DOOR-WIDTH", defaultSeries,
                             string.Format(CultureInfo.InvariantCulture, "[§167/無障礙] 門扇寬度不足 {0:0} cm（實測 {1:F1} cm）：{2}", reqCm, d.WidthCm, d.TypeAndFamilyName),
-                            "DoorId=" + d.Id + "（已排除機房／管道檢修門）",
+                            "已排除機房／管道檢修門（扣門框後須確認實際通行淨寬）",
                             "確認該門扣除門框與門扇厚度後實際通行淨寬是否符合無障礙規範（出入口≥90cm、室內≥80cm）。",
                             elementIds: new[] { d.Id });
                     }
@@ -2032,6 +2107,7 @@ namespace DrawingAudit.Engine
             {
                 long rid = r.Id.GetIdVal();
                 ElementType rt = ctx.Doc.GetElement(r.GetTypeId()) as ElementType;
+                string rTypeName = (rt != null ? rt.Name : r.Name) ?? "斜坡道";
                 Parameter slopeP = rt != null ? rt.get_Parameter(BuiltInParameter.RAMP_ATTR_MIN_INV_SLOPE) : null;
                 if (slopeP != null && slopeP.StorageType == StorageType.Double)
                 {
@@ -2041,8 +2117,8 @@ namespace DrawingAudit.Engine
                         rampFails++;
                         failIds.Add(rid);
                         sink.Add("WARNING", LAYER_L5, "CODE-167-RAMP-SLOPE", defaultSeries,
-                            string.Format(CultureInfo.InvariantCulture, "[§167-1/無障礙] 坡道坡度過陡 1/{0:F1}（應 ≤ 1/{1:0}）：Ramp {2}", invSlope, reqMaxInvSlope, rid),
-                            "RampType=" + (rt != null ? rt.Name : "-"),
+                            string.Format(CultureInfo.InvariantCulture, "[§167-1/無障礙] 坡道坡度過陡 1/{0:F1}（應 ≤ 1/{1:0}）：{2}", invSlope, reqMaxInvSlope, rTypeName),
+                            "坡道類型：" + rTypeName,
                             "確認是否為車道或調整無障礙坡道坡度至 ≤ 1/12（高差≤20cm者得放寬）。",
                             elementIds: new[] { rid });
                     }
@@ -2053,8 +2129,8 @@ namespace DrawingAudit.Engine
                     rampFails++;
                     failIds.Add(rid);
                     sink.Add("WARNING", LAYER_L5, "CODE-167-RAMP-WIDTH", defaultSeries,
-                        string.Format(CultureInfo.InvariantCulture, "[§167-1/無障礙] 坡道淨寬不足 {0:0} cm（實測 {1:F1} cm）：Ramp {2}", ctx.Cfg.RampMinWidthCm, rampW, rid),
-                        "", "加寬無障礙坡道淨寬至 ≥ 90 cm。",
+                        string.Format(CultureInfo.InvariantCulture, "[§167-1/無障礙] 坡道淨寬不足 {0:0} cm（實測 {1:F1} cm）：{2}", ctx.Cfg.RampMinWidthCm, rampW, rTypeName),
+                        "坡道類型：" + rTypeName, "加寬無障礙坡道淨寬至 ≥ 90 cm。",
                         elementIds: new[] { rid });
                 }
             }

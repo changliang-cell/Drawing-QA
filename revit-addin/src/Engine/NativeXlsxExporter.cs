@@ -3,6 +3,7 @@ using System.Collections.Generic;
 using System.Globalization;
 using System.IO;
 using System.IO.Compression;
+using System.Linq;
 using System.Text;
 using DrawingAudit.Models;
 
@@ -113,16 +114,16 @@ namespace DrawingAudit.Engine
             return false;
         }
 
-        public static void Export(AuditResult result, string filePath)
+        public static void Export(AuditResult result, string filePath, bool showIds = false)
         {
             if (result == null) throw new ArgumentNullException(nameof(result));
             if (string.IsNullOrWhiteSpace(filePath)) throw new ArgumentNullException(nameof(filePath));
 
-            List<SheetSpec> sheets = BuildWorkbookSheets(result);
+            List<SheetSpec> sheets = BuildWorkbookSheets(result, showIds);
             WriteWorkbook(filePath, sheets);
         }
 
-        private static List<SheetSpec> BuildWorkbookSheets(AuditResult result)
+        private static List<SheetSpec> BuildWorkbookSheets(AuditResult result, bool showIds = false)
         {
             AuditMeta meta = result.Meta ?? new AuditMeta();
             AuditSummary summary = result.Summary ?? new AuditSummary();
@@ -132,7 +133,7 @@ namespace DrawingAudit.Engine
             {
                 new object[] { "專案名稱", meta.DocumentTitle, "目前開啟之 Revit 模型" },
                 new object[] { "檢核規則檔", meta.ProfileName, "可切換專案自訂 JSON 規則檔" },
-                new object[] { "產出時間", meta.GeneratedAt, "Revit 內建唯讀四層檢核引擎" },
+                new object[] { "產出時間", meta.GeneratedAt, "Revit 內建唯讀五層檢核引擎" },
                 new object[] { "執行耗時", meta.ElapsedMs + " ms", "零交易、零模型修改" },
                 new object[] { "目標檢核圖紙數", summary.TargetSheetCount, "全模型共 " + summary.TotalSheetsInModel + " 張圖紙" },
                 new object[] { "出圖準備度評分", summary.ReadinessScore + "%", summary.BlockerCount > 0 ? "禁止出圖 (含 Blocker)" : "無 Blocker" },
@@ -141,7 +142,8 @@ namespace DrawingAudit.Engine
                 new object[] { "INFO 總數", summary.InfoCount, "建議改善項目" },
                 new object[] { "Revit 模型警告總數", summary.TotalModelWarnings, "共 " + summary.ModelWarningGroups + " 個警告群組" },
                 new object[] { "建築技術規則用途類組", string.IsNullOrEmpty(meta.OccupancyProfile) ? "依規則檔預設" : meta.OccupancyProfile, "台灣建築技術規則建築設計施工編" },
-                new object[] { "技術規則檢討 (L5)", "通過 " + summary.BuildingCodePassed + " / 警告 " + summary.BuildingCodeWarnings + " / 禁止 " + summary.BuildingCodeBlockers + " / 人工 " + summary.BuildingCodeManual, "詳見 05_技術規則檢討 工作表" }
+                new object[] { "技術規則檢討 (L5)", "通過 " + summary.BuildingCodePassed + " / 警告 " + summary.BuildingCodeWarnings + " / 禁止 " + summary.BuildingCodeBlockers + " / 人工 " + summary.BuildingCodeManual, "詳見 05_技術規則檢討 工作表" },
+                new object[] { "空間定位資料", string.IsNullOrEmpty(meta.SpatialSummary) ? "未啟用" : meta.SpatialSummary, "樓層／空間房間／結構軸網／圖紙視圖對照" }
             };
             foreach (LayerStatRow l in result.LayerStats)
             {
@@ -169,42 +171,76 @@ namespace DrawingAudit.Engine
             List<object[]> issueRows = new List<object[]>();
             foreach (AuditIssue i in result.Issues)
             {
-                issueRows.Add(new object[]
+                string sheetView = !string.IsNullOrEmpty(i.SheetNumber)
+                    ? (!string.IsNullOrEmpty(i.SheetName) ? (i.SheetNumber + " " + i.SheetName) : i.SheetNumber)
+                    : (!string.IsNullOrEmpty(i.ViewName) ? i.ViewName : "全案模型");
+                string locDisp = !string.IsNullOrEmpty(i.Location) ? i.Location : i.SheetAndViewDisplay;
+                if (showIds)
                 {
-                    i.Id,
-                    i.Severity,
-                    i.Layer,
-                    i.Series,
-                    i.SheetNumber,
-                    i.ViewId > 0 ? i.ViewId.ToString(CultureInfo.InvariantCulture) : "",
-                    i.ElementIdText,
-                    i.Summary,
-                    i.Detail,
-                    i.RecommendedAction,
-                    "",
-                    "待處理"
-                });
+                    issueRows.Add(new object[]
+                    {
+                        i.Id,
+                        i.Severity,
+                        i.Layer,
+                        i.Series,
+                        sheetView,
+                        i.Level,
+                        locDisp,
+                        i.ViewId > 0 ? i.ViewId.ToString(CultureInfo.InvariantCulture) : "",
+                        i.ElementIdText,
+                        i.Summary,
+                        i.Detail,
+                        i.RecommendedAction,
+                        "",
+                        "待處理"
+                    });
+                }
+                else
+                {
+                    issueRows.Add(new object[]
+                    {
+                        i.Id,
+                        i.Severity,
+                        i.Layer,
+                        i.Series,
+                        sheetView,
+                        i.Level,
+                        locDisp,
+                        i.Summary,
+                        i.Detail,
+                        i.RecommendedAction,
+                        "",
+                        "待處理"
+                    });
+                }
             }
+
+            List<ColumnSpec> sheet1Cols = new List<ColumnSpec>
+            {
+                new ColumnSpec("編號", 12),
+                new ColumnSpec("等級", 12),
+                new ColumnSpec("檢核層", 20),
+                new ColumnSpec("系列", 10),
+                new ColumnSpec("圖紙／視圖名稱", 28),
+                new ColumnSpec("樓層", 12),
+                new ColumnSpec("所在位置（空間／軸網）", 38)
+            };
+            if (showIds)
+            {
+                sheet1Cols.Add(new ColumnSpec("ViewId", 12));
+                sheet1Cols.Add(new ColumnSpec("ElementId", 18));
+            }
+            sheet1Cols.Add(new ColumnSpec("問題摘要", 40));
+            sheet1Cols.Add(new ColumnSpec("詳細說明", 50));
+            sheet1Cols.Add(new ColumnSpec("建議處置", 40));
+            sheet1Cols.Add(new ColumnSpec("負責人", 14));
+            sheet1Cols.Add(new ColumnSpec("簽核狀態", 14));
 
             SheetSpec sheet1 = new SheetSpec
             {
                 Name = "01_待修正清單_全表",
                 RowSeverityColIndex = 1,
-                Columns = new List<ColumnSpec>
-                {
-                    new ColumnSpec("編號", 12),
-                    new ColumnSpec("等級", 12),
-                    new ColumnSpec("檢核層", 20),
-                    new ColumnSpec("系列", 10),
-                    new ColumnSpec("圖號", 14),
-                    new ColumnSpec("ViewId", 12),
-                    new ColumnSpec("ElementId", 18),
-                    new ColumnSpec("問題摘要", 40),
-                    new ColumnSpec("詳細說明", 50),
-                    new ColumnSpec("建議處置", 40),
-                    new ColumnSpec("負責人", 14),
-                    new ColumnSpec("簽核狀態", 14)
-                },
+                Columns = sheet1Cols,
                 Rows = issueRows
             };
 
@@ -249,34 +285,58 @@ namespace DrawingAudit.Engine
             List<object[]> dwRows = new List<object[]>();
             foreach (DoorWindowAuditRow d in result.DoorWindowRows)
             {
-                dwRows.Add(new object[]
+                string dwLoc = !string.IsNullOrEmpty(d.Location)
+                    ? d.Location
+                    : (!string.IsNullOrEmpty(d.SheetNumber) ? ("圖紙 " + d.SheetNumber) : d.LegendViewName);
+                if (showIds)
                 {
-                    d.Severity,
-                    d.Category,
-                    d.Check,
-                    d.Mark,
-                    d.SheetNumber,
-                    d.LegendViewName,
-                    d.ElementId,
-                    d.Detail
-                });
+                    dwRows.Add(new object[]
+                    {
+                        d.Severity,
+                        d.Category,
+                        d.Check,
+                        d.Mark,
+                        d.SheetNumber,
+                        d.LegendViewName,
+                        dwLoc,
+                        d.ElementId,
+                        d.Detail
+                    });
+                }
+                else
+                {
+                    dwRows.Add(new object[]
+                    {
+                        d.Severity,
+                        d.Category,
+                        d.Check,
+                        d.Mark,
+                        d.SheetNumber,
+                        d.LegendViewName,
+                        dwLoc,
+                        d.Detail
+                    });
+                }
             }
+
+            List<ColumnSpec> dwCols = new List<ColumnSpec>
+            {
+                new ColumnSpec("等級", 12),
+                new ColumnSpec("類別", 8),
+                new ColumnSpec("檢核項目", 24),
+                new ColumnSpec("門窗編號", 12),
+                new ColumnSpec("圖紙", 14),
+                new ColumnSpec("圖例視圖", 18),
+                new ColumnSpec("所在位置（樓層／空間／軸網）", 34)
+            };
+            if (showIds) dwCols.Add(new ColumnSpec("元素 ID", 16));
+            dwCols.Add(new ColumnSpec("差異明細", 55));
 
             SheetSpec sheet3 = new SheetSpec
             {
                 Name = "03_門窗表對帳",
                 RowSeverityColIndex = 0,
-                Columns = new List<ColumnSpec>
-                {
-                    new ColumnSpec("等級", 12),
-                    new ColumnSpec("類別", 8),
-                    new ColumnSpec("檢核項目", 24),
-                    new ColumnSpec("門窗編號", 12),
-                    new ColumnSpec("圖紙", 14),
-                    new ColumnSpec("圖例視圖", 14),
-                    new ColumnSpec("元素 ID", 16),
-                    new ColumnSpec("差異明細", 55)
-                },
+                Columns = dwCols,
                 Rows = dwRows
             };
 
@@ -294,12 +354,17 @@ namespace DrawingAudit.Engine
             }
             foreach (ModelWarningRow w in result.ModelWarnings)
             {
+                string wText = w.SampleLocationsText;
+                if (showIds && !string.IsNullOrEmpty(w.SampleIdsText))
+                {
+                    wText = string.IsNullOrEmpty(wText) ? w.SampleIdsText : (wText + " (ID: " + w.SampleIdsText + ")");
+                }
                 healthRows.Add(new object[]
                 {
                     w.Severity,
                     w.Count,
                     w.Message,
-                    w.SampleIdsText
+                    wText
                 });
             }
 
@@ -312,7 +377,7 @@ namespace DrawingAudit.Engine
                     new ColumnSpec("等級", 12),
                     new ColumnSpec("類別 / 數量", 14),
                     new ColumnSpec("項目 / 警告訊息", 55),
-                    new ColumnSpec("明細 / 範例元素 ID", 48)
+                    new ColumnSpec(showIds ? "明細 / 代表位置與範例 ID" : "明細 / 代表位置（樓層／空間／軸網）", 52)
                 },
                 Rows = healthRows
             };
@@ -324,9 +389,12 @@ namespace DrawingAudit.Engine
                 foreach (BuildingCodeCheckRow c in result.BuildingCodeChecks)
                 {
                     string det = c.Detail ?? "";
-                    if (!string.IsNullOrEmpty(c.SampleIdsText))
+                    string locPart = !string.IsNullOrEmpty(c.SampleLocationsText) ? ("位置：" + c.SampleLocationsText) : "";
+                    string idPart = (showIds && !string.IsNullOrEmpty(c.SampleIdsText)) ? ("ID: " + c.SampleIdsText) : "";
+                    string extra = string.Join(" ｜ ", new[] { locPart, idPart }.Where(x => !string.IsNullOrEmpty(x)));
+                    if (!string.IsNullOrEmpty(extra))
                     {
-                        det = string.IsNullOrEmpty(det) ? ("ID: " + c.SampleIdsText) : (det + " (ID: " + c.SampleIdsText + ")");
+                        det = string.IsNullOrEmpty(det) ? extra : (det + " ｜ " + extra);
                     }
                     codeRows.Add(new object[]
                     {
@@ -358,7 +426,7 @@ namespace DrawingAudit.Engine
                     new ColumnSpec("異常數", 10),
                     new ColumnSpec("法定基準門檻", 34),
                     new ColumnSpec("實測摘要", 38),
-                    new ColumnSpec("明細與範例 ElementId", 48),
+                    new ColumnSpec(showIds ? "明細與代表位置 / 範例 ID" : "明細與代表位置（樓層／空間／軸網）", 54),
                     new ColumnSpec("設計確認 / 簽核備註", 20)
                 },
                 Rows = codeRows
